@@ -1,5 +1,6 @@
 import ctypes
 import itertools
+import json
 import multiprocessing
 
 import numpy as np
@@ -662,3 +663,49 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+@pytest.mark.parametrize("bounds", [{}, {"minLength": 0, "maxLength": 8}])
+def test_json_schema_string_characters(llama_cpp_transformer_model_path, bounds):
+    model = _create_test_model(llama_cpp_transformer_model_path)
+    try:
+        quote = model.tokenize(b'X"', add_bos=False)[-1]
+        assert model.detokenize([quote]) == b'"'
+        prompt = model.tokenize(b"JSON:", add_bos=True)
+        schema = json.dumps({"type": "string", **bounds})
+        cases = [(b'"' + bytes([codepoint]) + b'"', "") for codepoint in range(32)]
+        # Escaped controls and legal characters must remain available.
+        cases += [
+            (json.dumps(chr(codepoint)).encode(), chr(codepoint))
+            for codepoint in range(32)
+        ]
+        cases += [
+            (json.dumps(text, ensure_ascii=False).encode(), text)
+            for text in ["", "A", " ", "\x7f", "é", '"', "\\"]
+        ]
+        cases.append((b'"\\/"', "/"))
+
+        for literal, expected in cases:
+            target = model.tokenize(b"X" + literal, add_bos=False)[1:]
+            assert model.detokenize(target) == literal
+            target.append(model.token_eos())
+
+            def force_tokens(input_ids, scores):
+                scores[:] = -np.inf
+                # Give grammar rejection a valid closing/EOS fallback.
+                scores[quote] = 0
+                scores[model.token_eos()] = -1
+                index = min(len(input_ids) - len(prompt), len(target) - 1)
+                scores[target[index]] = 100
+                return scores
+
+            output = model.create_completion(
+                prompt,
+                max_tokens=len(target) + 1,
+                temperature=0,
+                grammar=llama_cpp.LlamaGrammar.from_json_schema(schema),
+                logits_processor=llama_cpp.LogitsProcessorList([force_tokens]),
+            )
+            assert json.loads(output["choices"][0]["text"]) == expected, literal
+    finally:
+        model.close()
