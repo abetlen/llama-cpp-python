@@ -662,3 +662,69 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+@pytest.mark.parametrize("from_schema", [False, True])
+@pytest.mark.parametrize(("number", "expected"), [("1e10", 1e10), ("1e01", 10.0)])
+def test_completion_json_exponent_zero(
+    llama_cpp_transformer_model_path, from_schema, number, expected
+):
+    import json
+
+    from llama_cpp.llama_grammar import JSON_GBNF
+
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path,
+        n_ctx=64,
+        n_batch=64,
+        n_ubatch=64,
+        n_gpu_layers=0,
+        offload_kqv=False,
+        op_offload=False,
+        verbose=False,
+    )
+    try:
+        document = '{"n":' + number + "}"
+        grammar = (
+            llama_cpp.LlamaGrammar.from_json_schema(
+                json.dumps(
+                    {
+                        "type": "object",
+                        "properties": {"n": {"type": "number"}},
+                        "required": ["n"],
+                        "additionalProperties": False,
+                    }
+                )
+            )
+            if from_schema
+            else llama_cpp.LlamaGrammar.from_string(JSON_GBNF)
+        )
+        byte_tokens = {
+            llama_cpp.llama_vocab_get_text(model._model.vocab, token): token
+            for token in range(model.n_vocab())
+        }
+        tokens = [
+            byte_tokens[f"<0x{byte:02X}>".encode()] for byte in document.encode()
+        ] + [model.token_eos()]
+        prompt = "JSON:"
+        prompt_size = len(model.tokenize(prompt.encode()))
+
+        def prefer_document(input_ids, scores):
+            scores[:] = -1000.0
+            index = min(len(input_ids) - prompt_size, len(tokens) - 1)
+            scores[tokens[index]] = 1000.0
+            return scores
+
+        result = model.create_completion(
+            prompt,
+            grammar=grammar,
+            logits_processor=llama_cpp.LogitsProcessorList([prefer_document]),
+            temperature=0,
+            repeat_penalty=1,
+            max_tokens=len(tokens),
+        )
+        assert result["choices"][0]["text"] == document
+        assert result["choices"][0]["finish_reason"] == "stop"
+        assert json.loads(result["choices"][0]["text"]) == {"n": expected}
+    finally:
+        model.close()
