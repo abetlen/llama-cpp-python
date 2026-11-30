@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- fix(grammar): enforce array length limits without items by @remote-controlled-man
+- fix(grammar): enforce array length limits without items by @remote-controlled-man in #2463
   Reject unsatisfiable repetition bounds instead of producing a grammar that violates the maximum.
 
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
