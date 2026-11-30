@@ -1,5 +1,6 @@
 import ctypes
 import itertools
+import json
 import multiprocessing
 
 import numpy as np
@@ -10,6 +11,7 @@ from huggingface_hub import hf_hub_download
 import pytest
 
 import llama_cpp
+from llama_cpp.llama_grammar import JSON_ARR_GBNF, JSON_GBNF
 import llama_cpp._internals as internals
 
 
@@ -662,3 +664,64 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+@pytest.mark.parametrize("array_root", [False, True], ids=["object", "array"])
+@pytest.mark.parametrize(
+    ("text", "accepted"),
+    [
+        ('{"s":"\x7f"}', True),
+        ('{"\x7f":"value"}', True),
+        ('{"s":["a\x7fb","\x7f\x7f"]}', True),
+        ('{"s":"~\x80é😀"}', True),
+        (r'{"s":"\u007f\u001f\"\\\n"}', True),
+        *[(f'{{"s":"{chr(code)}"}}', False) for code in range(32)],
+    ],
+)
+def test_json_grammar_string_characters(
+    llama_cpp_transformer_model_path, array_root, text, accepted
+):
+    grammar = JSON_ARR_GBNF if array_root else JSON_GBNF
+    if array_root:
+        text = "[\n" + text + "]"
+    if accepted:
+        json.loads(text)
+    else:
+        with pytest.raises(json.JSONDecodeError):
+            json.loads(text)
+
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path,
+        n_ctx=256,
+        n_batch=64,
+        n_ubatch=64,
+        n_threads=2,
+        n_gpu_layers=0,
+        verbose=False,
+    )
+    try:
+        # A newline isolates SentencePiece's synthetic leading space from the JSON.
+        prefix = model.tokenize(b"\n", add_bos=False)
+        tokens = model.tokenize(b"\n" + text.encode(), add_bos=False)[len(prefix) :]
+        assert model.detokenize(tokens).decode() == text
+        sequence = iter(tokens)
+
+        def force_tokens(input_ids, scores):
+            scores[:] = -1e9
+            scores[next(sequence)] = 1e9
+            return scores
+
+        output = model.create_completion(
+            "Write JSON:",
+            max_tokens=len(tokens),
+            temperature=0,
+            repeat_penalty=1,
+            grammar=llama_cpp.LlamaGrammar.from_string(grammar),
+            logits_processor=llama_cpp.LogitsProcessorList([force_tokens]),
+        )
+        if accepted:
+            assert output["choices"][0]["text"] == text
+        else:
+            assert output["choices"][0]["text"] != text
+    finally:
+        model.close()
