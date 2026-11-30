@@ -248,3 +248,31 @@ def test_array_without_items_keeps_all_json_item_types(grammar_accepts, value):
 )
 def test_array_length_compatibility(grammar_accepts, schema, document, allowed):
     assert grammar_accepts(schema, document) is allowed
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        {"type": "array", "minItems": 2, "maxItems": 1},
+        {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 1},
+        {"type": "string", "minLength": 2, "maxLength": 1},
+    ],
+)
+def test_grammar_rejects_unsatisfiable_length_bounds(schema):
+    with pytest.raises(ValueError, match="maximum.*minimum"):
+        llama_cpp.LlamaGrammar.from_json_schema(json.dumps(schema))
+
+
+@pytest.mark.parametrize(
+    ("schema", "document", "allowed"),
+    [
+        ({"type": "string", "minLength": 1, "maxLength": 2}, '"a"', True),
+        ({"type": "string", "minLength": 1, "maxLength": 2}, '""', False),
+        ({"type": "string", "minLength": 1, "maxLength": 2}, '"abc"', False),
+        ({"type": "string", "pattern": "^[a-z]{1,2}$"}, '"ab"', True),
+        ({"type": "string", "pattern": "^[a-z]{1,2}$"}, '"abc"', False),
+        ({"type": "string", "pattern": "^a{1,2}$"}, '"aa"', True),
+    ],
+)
+def test_valid_string_repetition_bounds(grammar_accepts, schema, document, allowed):
+    assert grammar_accepts(schema, document) is allowed

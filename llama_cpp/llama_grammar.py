@@ -254,6 +254,9 @@ SPACE_RULE = '" "?'
 def _build_repetition(
     item_rule, min_items, max_items, separator_rule=None, item_rule_is_literal=False
 ):
+    if max_items is not None and max_items < min_items:
+        raise ValueError("maximum repetition count is less than the minimum")
+
     if not separator_rule:
         if min_items == 0 and max_items == 1:
             return f"{item_rule}?"
