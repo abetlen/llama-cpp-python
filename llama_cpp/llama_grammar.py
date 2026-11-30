@@ -219,7 +219,7 @@ string ::=
     "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}) # escapes
   )* "\"" ws
 
-number ::= ("-"? ([0-9] | [1-9] [0-9]{0,15})) ("." [0-9]+)? ([eE] [-+]? [0-9] [1-9]{0,15})? ws
+number ::= ("-"? ([0-9] | [1-9] [0-9]{0,15})) ("." [0-9]+)? ([eE] [-+]? [0-9] [0-9]{0,15})? ws
 
 # Optional space: by convention, applied in this grammar after literal chars when allowed
 ws ::= | " " | "\n" [ \t]{0,20}
@@ -320,7 +320,7 @@ PRIMITIVE_RULES = {
     "decimal-part": BuiltinRule("[0-9] " + _up_to_15_digits, []),
     "integral-part": BuiltinRule("[0-9] | [1-9] " + _up_to_15_digits, []),
     "number": BuiltinRule(
-        '("-"? integral-part) ("." decimal-part)? ([eE] [-+]? integral-part)? space',
+        '("-"? integral-part) ("." decimal-part)? ([eE] [-+]? decimal-part)? space',
         ["integral-part", "decimal-part"],
     ),
     "integer": BuiltinRule('("-"? integral-part) space', ["integral-part"]),
