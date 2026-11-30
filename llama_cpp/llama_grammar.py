@@ -769,9 +769,16 @@ class SchemaConverter:
             )
 
         elif schema_type in (None, "array") and (
-            "items" in schema or "prefixItems" in schema
+            "items" in schema
+            or "prefixItems" in schema
+            or (
+                schema_type == "array"
+                and ("minItems" in schema or "maxItems" in schema)
+            )
         ):
-            items = schema.get("items") or schema["prefixItems"]
+            items = None
+            if "items" in schema or "prefixItems" in schema:
+                items = schema.get("items") or schema["prefixItems"]
             if isinstance(items, list):
                 return self._add_rule(
                     rule_name,
@@ -783,7 +790,11 @@ class SchemaConverter:
                     + ' "]" space',
                 )
             else:
-                item_rule_name = self.visit(items, f"{name}{'-' if name else ''}item")
+                item_rule_name = (
+                    self._add_primitive("value", PRIMITIVE_RULES["value"])
+                    if items is None
+                    else self.visit(items, f"{name}{'-' if name else ''}item")
+                )
                 min_items = schema.get("minItems", 0)
                 max_items = schema.get("maxItems")
                 return self._add_rule(
