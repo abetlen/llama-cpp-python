@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
+- fix: raise ValueError when llama.cpp rejects a grammar by @0xArx in #2472
 - fix(ci): install matching NVML headers for CUDA wheel builds
 
 ## [0.3.38]

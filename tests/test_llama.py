@@ -57,6 +57,22 @@ def test_llama_cpp_tokenization():
     assert text == llama.detokenize(tokens)
 
 
+def test_llama_sampler_rejects_invalid_grammar():
+    llama = llama_cpp.Llama(model_path=MODEL, vocab_only=True, verbose=False)
+    invalid = llama_cpp.LlamaGrammar.from_string('root ::= "unterminated')
+
+    sampler = internals.LlamaSampler()
+    with pytest.raises(ValueError, match="invalid grammar"):
+        sampler.add_grammar(llama._model, invalid)
+    with pytest.raises(ValueError, match="invalid grammar"):
+        sampler.add_grammar_lazy_patterns(llama._model, invalid, ["x"], [])
+
+    valid = llama_cpp.LlamaGrammar.from_string('root ::= "a"')
+    sampler.add_grammar(llama._model, valid)
+    assert llama_cpp.llama_sampler_chain_n(sampler.sampler) == 1
+    sampler.close()
+
+
 @pytest.fixture
 def llama_cpp_model_path():
     repo_id = "lmstudio-community/Qwen3.5-0.8B-GGUF"
