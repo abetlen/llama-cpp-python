@@ -1,6 +1,7 @@
 import ctypes
 import itertools
 import multiprocessing
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.special import log_softmax
@@ -18,6 +19,29 @@ MODEL = "./vendor/llama.cpp/models/ggml-vocab-llama-spm.gguf"
 
 def test_llama_cpp_version():
     assert llama_cpp.__version__
+
+
+def test_save_state_copies_only_written_bytes(monkeypatch):
+    model = SimpleNamespace(
+        verbose=False,
+        _ctx=SimpleNamespace(ctx=None),
+        _scores=np.empty((0, 0), dtype=np.single),
+        input_ids=np.empty(0, dtype=np.intc),
+        n_tokens=0,
+        _seed=0,
+    )
+    data = b"a\x00b"
+
+    def write_state(ctx, destination, size):
+        ctypes.memmove(destination, data, len(data))
+        return len(data)
+
+    monkeypatch.setattr(llama_cpp.llama_cpp, "llama_state_get_size", lambda ctx: 8)
+    monkeypatch.setattr(llama_cpp.llama_cpp, "llama_state_get_data", write_state)
+    state = llama_cpp.Llama.save_state(model)
+    assert isinstance(state.llama_state, bytes)
+    assert state.llama_state == data
+    assert state.llama_state_size == len(data)
 
 
 def test_llama_cpp_tokenization():
