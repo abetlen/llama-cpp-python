@@ -1,7 +1,6 @@
 import llama_cpp
 import ctypes
 import json
-import math
 
 import pytest
 
@@ -90,49 +89,45 @@ def grammar_accepts():
         verbose=False,
     )
     vocab = model._model.vocab
-    characters = b"-+0123456789.eE"
     tokens = {
         piece.decode(): token
         for token in range(model.n_vocab())
-        if (piece := llama_cpp.llama_vocab_get_text(vocab, token))
-        and len(piece) == 1
-        and piece[0] in characters
+        if (piece := llama_cpp.llama_vocab_get_text(vocab, token)) and len(piece) == 1
     }
 
-    samplers = {}
-
     def accepts(grammar, text):
-        if grammar._grammar not in samplers:
-            sampler = llama_cpp.llama_sampler_init_grammar(
-                vocab, grammar._grammar.encode(), b"root"
-            )
-            assert sampler, grammar._grammar
-            samplers[grammar._grammar] = sampler
-        sampler = samplers[grammar._grammar]
-        llama_cpp.llama_sampler_reset(sampler)
-        for token in [tokens[c] for c in text] + [model.token_eos()]:
-            data = (llama_cpp.llama_token_data * 1)(
-                llama_cpp.llama_token_data(token, 0.0, 0.0)
-            )
-            candidates = llama_cpp.llama_token_data_array(data, 1, -1, False)
-            llama_cpp.llama_sampler_apply(sampler, ctypes.byref(candidates))
-            if not math.isfinite(data[0].logit):
-                return False
-            llama_cpp.llama_sampler_accept(sampler, token)
-        return True
+        sampler = llama_cpp.llama_sampler_init_grammar(
+            vocab, grammar._grammar.encode(), b"root"
+        )
+        assert sampler, grammar._grammar
+        try:
+            for token in [tokens[c] for c in text] + [model.token_eos()]:
+                data = (llama_cpp.llama_token_data * 1)(
+                    llama_cpp.llama_token_data(token, 0.0, 0.0)
+                )
+                candidates = llama_cpp.llama_token_data_array(data, 1, -1, False)
+                llama_cpp.llama_sampler_apply(sampler, ctypes.byref(candidates))
+                if data[0].logit == float("-inf"):
+                    return False
+                llama_cpp.llama_sampler_accept(sampler, token)
+            return True
+        finally:
+            llama_cpp.llama_sampler_free(sampler)
 
     try:
         yield accepts
     finally:
-        for sampler in samplers.values():
-            llama_cpp.llama_sampler_free(sampler)
         model.close()
 
 
 @pytest.mark.parametrize(
     "bounds,valid,invalid",
     [
-        ({"minimum": 8, "maximum": 12}, ["8", "9", "10", "12"], ["7", "13", "99"]),
+        (
+            {"minimum": 98, "maximum": 321},
+            ["98", "99", "100", "219", "321"],
+            ["97", "322", "9"],
+        ),
         ({"minimum": -12, "maximum": -8}, ["-12", "-10", "-8"], ["-13", "-7", "0"]),
         ({"minimum": -2, "maximum": 2}, ["-2", "-0", "0", "2"], ["-3", "3", "01"]),
         (
@@ -140,11 +135,7 @@ def grammar_accepts():
             ["-1", "0", "2"],
             ["-2", "3", "1.5"],
         ),
-        (
-            {"minimum": 1.5, "maximum": 4.5},
-            ["2", "4"],
-            ["1", "5"],
-        ),
+        ({"minimum": 1.5, "maximum": 4.5}, ["2", "4"], ["1", "5"]),
         (
             {"minimum": 0, "exclusiveMinimum": 1, "maximum": 5, "exclusiveMaximum": 4},
             ["2", "3"],
