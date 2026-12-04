@@ -888,12 +888,13 @@ class SchemaConverter:
                 {} if additional_properties == True else additional_properties,
                 f"{sub_name}-value",
             )
-            prop_kv_rule_names["*"] = self._add_rule(
+            # JSON property names are strings, so None cannot collide with one.
+            prop_kv_rule_names[None] = self._add_rule(
                 f"{sub_name}-kv",
                 self._add_primitive("string", PRIMITIVE_RULES["string"])
                 + f' ":" space {value_rule}',
             )
-            optional_props.append("*")
+            optional_props.append(None)
 
         rule = '"{" space '
         rule += ' "," space '.join(prop_kv_rule_names[k] for k in required_props)
@@ -906,7 +907,7 @@ class SchemaConverter:
             def get_recursive_refs(ks, first_is_optional):
                 [k, *rest] = ks
                 kv_rule_name = prop_kv_rule_names[k]
-                if k == "*":
+                if k is None:
                     res = self._add_rule(
                         f"{name}{'-' if name else ''}additional-kvs",
                         f'{kv_rule_name} ( "," space ' + kv_rule_name + " )*",
