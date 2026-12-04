@@ -92,3 +92,48 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+class _RecordingLlama:
+    verbose = False
+
+    def __init__(self):
+        self.kwargs = {}
+
+    def tokenize(self, text, add_bos=True, special=False):
+        return [1]
+
+    def create_completion(self, **kwargs):
+        self.kwargs = kwargs
+        return {
+            "id": "cmpl-1",
+            "object": "text_completion",
+            "created": 0,
+            "model": "m",
+            "choices": [
+                {"text": "a", "index": 0, "logprobs": None, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+        }
+
+
+def test_chat_logprobs_without_top_logprobs_requests_token_logprobs():
+    handler = llama_chat_format.Jinja2ChatFormatter(
+        template="{% for m in messages %}{{ m['content'] }}{% endfor %}",
+        eos_token="</s>",
+        bos_token="<s>",
+    ).to_chat_handler()
+    messages = [ChatCompletionRequestUserMessage(role="user", content="hi")]
+
+    llama = _RecordingLlama()
+    handler(llama=llama, messages=messages, logprobs=True)
+    assert llama.kwargs["logprobs"] == 0
+
+    handler(llama=llama, messages=messages, logprobs=True, top_logprobs=3)
+    assert llama.kwargs["logprobs"] == 3
+
+    handler(llama=llama, messages=messages, logprobs=False, top_logprobs=3)
+    assert llama.kwargs["logprobs"] is None
+
+    handler(llama=llama, messages=messages)
+    assert llama.kwargs["logprobs"] is None
