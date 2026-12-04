@@ -1080,7 +1080,9 @@ class Llama:
         Returns:
             A list of embeddings
         """
-        n_embd = self.n_embd()
+        # llama.cpp writes embeddings with the model's output size, which can
+        # differ from its hidden size (n_embd).
+        n_embd = self.n_embd_out()
         n_batch = self.n_batch
         n_seq_max = self.context_params.n_seq_max
 
@@ -2268,6 +2270,14 @@ class Llama:
     def n_embd(self) -> int:
         """Return the embedding size."""
         return self._model.n_embd()
+
+    def n_embd_out(self) -> int:
+        """Return the size of the embeddings the model outputs.
+
+        Same as n_embd unless the model sets a separate output embedding
+        length, as EmbeddingGemma 2 does.
+        """
+        return self._model.n_embd_out()
 
     def n_vocab(self) -> int:
         """Return the vocabulary size."""

@@ -100,6 +100,9 @@ class LlamaModel:
     def n_embd(self) -> int:
         return llama_cpp.llama_model_n_embd(self.model)
 
+    def n_embd_out(self) -> int:
+        return llama_cpp.llama_model_n_embd_out(self.model)
+
     def rope_freq_scale_train(self) -> float:
         return llama_cpp.llama_model_rope_freq_scale_train(self.model)
 
