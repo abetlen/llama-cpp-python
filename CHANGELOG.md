@@ -8,7 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - fix(grammar): enforce array length limits without items by @remote-controlled-man in #2463
-  Reject unsatisfiable repetition bounds instead of producing a grammar that violates the maximum.
+  Keep large array bounds enforceable without deeply nested grammar rules.
+  Reject unsatisfiable repetition bounds for typed and untyped arrays and string lengths.
 
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds

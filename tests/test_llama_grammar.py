@@ -157,6 +157,26 @@ def test_array_without_items_length_boundaries(
 
 
 @pytest.mark.parametrize(
+    ("minimum", "maximum", "count", "allowed"),
+    [
+        (0, 257, 257, True),
+        (0, 257, 258, False),
+        (0, 1000, 0, True),
+        (257, 1000, 256, False),
+        (257, 1000, 257, True),
+        (0, 2002, 2002, True),
+        (0, 2002, 2003, False),
+    ],
+)
+def test_array_without_items_grammar_loads_for_large_bounds(
+    grammar_accepts, minimum, maximum, count, allowed
+):
+    schema = {"type": "array", "minItems": minimum, "maxItems": maximum}
+    document = json.dumps([0] * count, separators=(",", ":"))
+    assert grammar_accepts(schema, document) is allowed
+
+
+@pytest.mark.parametrize(
     "value",
     [
         "42",

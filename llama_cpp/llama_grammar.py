@@ -800,13 +800,16 @@ class SchemaConverter:
                 )
                 min_items = schema.get("minItems", 0)
                 max_items = schema.get("maxItems")
-                return self._add_rule(
-                    rule_name,
-                    '"[" space '
-                    + _build_repetition(
+                if items is None and max_items is not None and max_items > 1:
+                    repetition = self._build_bounded_array_items(
+                        rule_name, item_rule_name, min_items, max_items
+                    )
+                else:
+                    repetition = _build_repetition(
                         item_rule_name, min_items, max_items, separator_rule='"," space'
                     )
-                    + ' "]" space',
+                return self._add_rule(
+                    rule_name, '"[" space ' + repetition + ' "]" space'
                 )
 
         elif schema_type in (None, "string") and "pattern" in schema:
@@ -856,6 +859,47 @@ class SchemaConverter:
                 "root" if rule_name == "root" else schema_type,
                 PRIMITIVE_RULES[schema_type],
             )
+
+    def _build_bounded_array_items(self, rule_name, item_rule, min_items, max_items):
+        if max_items < min_items:
+            raise ValueError("maximum repetition count is less than the minimum")
+
+        # Named rules double the length without deep groups or large GBNF quantifiers.
+        next_item = self._add_rule(
+            f"{rule_name}-array-next-item", f'"," space {item_rule}'
+        )
+        powers = [next_item]
+        for exponent in range(1, (max_items - 1).bit_length()):
+            previous = powers[-1]
+            powers.append(
+                self._add_rule(
+                    f"{rule_name}-array-items-{1 << exponent}",
+                    f"{previous} {previous}",
+                )
+            )
+
+        def exact(count):
+            return " ".join(
+                rule for exponent, rule in enumerate(powers) if count & (1 << exponent)
+            )
+
+        required = max(1, min_items)
+        remaining = max_items - required
+        sizes = []
+        size = 1
+        while remaining > 0:
+            # Previous optional groups cover all lengths through size - 1.
+            group_size = min(size, remaining)
+            sizes.append(group_size)
+            remaining -= group_size
+            size <<= 1
+
+        parts = [item_rule]
+        if required > 1:
+            parts.append(exact(required - 1))
+        parts.extend(f"({exact(size)})?" for size in reversed(sizes))
+        result = " ".join(parts)
+        return f"({result})?" if min_items == 0 else result
 
     def _add_primitive(self, name: str, rule: BuiltinRule):
         n = self._add_rule(name, rule.content)
