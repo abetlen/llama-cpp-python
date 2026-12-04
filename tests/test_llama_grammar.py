@@ -139,6 +139,11 @@ def grammar_accepts():
         ({"maxItems": 2}, "[]", True),
         ({"maxItems": 2}, "[1,2]", True),
         ({"maxItems": 2}, "[1,2,3]", False),
+        ({"maxItems": 2.0}, "[1,2]", True),
+        ({"maxItems": 2.0}, "[1,2,3]", False),
+        ({"minItems": 1.0, "maxItems": 2.0}, "[]", False),
+        ({"minItems": 1.0}, "[1]", True),
+        ({"minItems": 1.0, "maxItems": 1.0}, "[1]", True),
         ({"minItems": 2, "maxItems": 3}, "[1]", False),
         ({"minItems": 2, "maxItems": 3}, "[1,2]", True),
         ({"minItems": 2, "maxItems": 3}, "[1,2,3]", True),
@@ -174,6 +179,13 @@ def test_array_without_items_grammar_loads_for_large_bounds(
     schema = {"type": "array", "minItems": minimum, "maxItems": maximum}
     document = json.dumps([0] * count, separators=(",", ":"))
     assert grammar_accepts(schema, document) is allowed
+
+
+@pytest.mark.parametrize("bound", ["minItems", "maxItems"])
+def test_array_without_items_rejects_fractional_lengths(bound):
+    schema = {"type": "array", bound: 2.5}
+    with pytest.raises(ValueError, match="bounds must be integers"):
+        json_schema_to_gbnf(json.dumps(schema))
 
 
 @pytest.mark.parametrize(

@@ -251,6 +251,15 @@ GRAMMAR_LITERAL_ESCAPES = {"\r": "\\r", "\n": "\\n", '"': '\\"'}
 SPACE_RULE = '" "?'
 
 
+def _normalize_array_bound(bound):
+    # JSON Schema treats integral numbers such as 2.0 as integers.
+    if isinstance(bound, float):
+        if not bound.is_integer():
+            raise ValueError("array length bounds must be integers")
+        return int(bound)
+    return bound
+
+
 def _build_repetition(
     item_rule, min_items, max_items, separator_rule=None, item_rule_is_literal=False
 ):
@@ -800,6 +809,9 @@ class SchemaConverter:
                 )
                 min_items = schema.get("minItems", 0)
                 max_items = schema.get("maxItems")
+                if items is None:
+                    min_items = _normalize_array_bound(min_items)
+                    max_items = _normalize_array_bound(max_items)
                 if items is None and max_items is not None and max_items > 1:
                     repetition = self._build_bounded_array_items(
                         rule_name, item_rule_name, min_items, max_items
