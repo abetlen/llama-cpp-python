@@ -30,9 +30,9 @@ def _state(tokens, seed):
     )
 
 
-@pytest.mark.parametrize("query", [(1, 2), (1, 2, 0)])
-def test_complete_prefix_avoids_remaining_comparisons(cache, query):
-    keys = [(1, 2, 0), (1, 2, 1), (1, 3, 0)]
+@pytest.mark.parametrize("request_length", [2, 3])
+def test_complete_prefix_avoids_remaining_comparisons(cache, request_length):
+    keys = [(1, 2, 0), (1, 2, 1), (1, 2, 2)]
     for seed, key in enumerate(keys):
         cache[key] = _state(key, seed)
     first = next(
@@ -40,6 +40,7 @@ def test_complete_prefix_avoids_remaining_comparisons(cache, query):
         if isinstance(cache, LlamaRAMCache)
         else cache.cache.iterkeys()
     )
+    query = first[:request_length]
     with patch.object(
         Llama, "longest_token_prefix", wraps=Llama.longest_token_prefix
     ) as compare:
