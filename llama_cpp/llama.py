@@ -2242,7 +2242,7 @@ class Llama:
 
     def load_state(self, state: LlamaState) -> None:
         # Only filling in up to `n_tokens` and then zero-ing out the rest
-        self.scores[: state.n_tokens, :] = state.scores.copy()
+        self.scores[: state.n_tokens, :] = state.scores
         rest = self.scores[state.n_tokens :, :]
         rest[rest > 0] = 0.0
         self.input_ids = state.input_ids.copy()

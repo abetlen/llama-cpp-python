@@ -510,6 +510,8 @@ def _assert_loaded_exact_cached_prompt_reuse_matches_fresh(
 
     assert loaded.n_tokens == len(tokens)
     assert loaded.input_ids[: loaded.n_tokens].tolist() == tokens
+    np.testing.assert_array_equal(loaded._scores, state.scores)
+    assert not np.shares_memory(loaded.scores, state.scores)
 
     loaded_tokens = _generate_test_tokens(loaded, tokens)
     assert loaded_tokens == expected_tokens
