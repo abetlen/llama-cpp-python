@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- fix: honor max_tokens when completions end with partial UTF-8 by @remote-controlled-man
+- fix: honor max_tokens when completions end with partial UTF-8 by @remote-controlled-man in #2481
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds
 
