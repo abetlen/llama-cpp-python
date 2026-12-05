@@ -1585,9 +1585,8 @@ class Llama:
                 finish_reason = "length"
                 break
 
-        if stopping_criteria is not None and stopping_criteria(
-            self._input_ids, self._scores[-1, :]
-        ):
+        else:
+            # generate() returns when a stopping criterion is met.
             text = self.detokenize(completion_tokens, prev_tokens=prompt_tokens)
             finish_reason = "stop"
 
