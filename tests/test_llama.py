@@ -370,6 +370,62 @@ def _create_test_model(model_path):
     )
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize(
+    "max_tokens, stop, expected_text, finish_reason",
+    [
+        (3, None, "ab", "length"),
+        (4, None, "abé", "length"),
+        (5, "éé", "abé", "length"),
+        (6, "éé", "ab", "stop"),
+    ],
+)
+def test_completion_token_limit_with_split_utf8(
+    llama_cpp_transformer_model_path,
+    stream,
+    max_tokens,
+    stop,
+    expected_text,
+    finish_reason,
+):
+    model = _create_test_model(llama_cpp_transformer_model_path)
+    try:
+        # Force two ASCII bytes, then two characters split across byte tokens.
+        pieces = [b"a", b"b", b"\xc3", b"\xa9", b"\xc3", b"\xa9"]
+        tokens = [
+            next(i for i in range(model.n_vocab()) if model.detokenize([i]) == piece)
+            for piece in pieces
+        ]
+        sampled = []
+
+        def force_next_token(input_ids, scores):
+            token = tokens[len(sampled)]
+            scores[:] = -np.inf
+            scores[token] = 0
+            sampled.append(token)
+            return scores
+
+        result = model.create_completion(
+            "Once upon a time",
+            max_tokens=max_tokens,
+            stop=stop,
+            temperature=0.0,
+            stream=stream,
+            logits_processor=llama_cpp.LogitsProcessorList([force_next_token]),
+        )
+        if stream:
+            choices = [chunk["choices"][0] for chunk in result]
+        else:
+            choices = result["choices"]
+            assert result["usage"]["completion_tokens"] == max_tokens
+
+        assert "".join(choice["text"] for choice in choices) == expected_text
+        assert choices[-1]["finish_reason"] == finish_reason
+        assert sampled == tokens[:max_tokens]
+    finally:
+        model.close()
+
+
 def _generate_test_tokens(model, tokens, max_tokens=3):
     return list(
         itertools.islice(
