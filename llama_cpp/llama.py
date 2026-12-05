@@ -1321,6 +1321,12 @@ class Llama:
         # because of the extra space added to the start of the prompt_tokens
         if logit_bias is not None:
             logit_bias_map = {int(k): float(v) for k, v in logit_bias.items()}
+            for input_id in logit_bias_map:
+                if not 0 <= input_id < self._n_vocab:
+                    raise ValueError(
+                        f"logit_bias token id {input_id} is out of range for a "
+                        f"vocabulary of {self._n_vocab} tokens"
+                    )
 
             def logit_bias_processor(
                 input_ids: npt.NDArray[np.intc],
