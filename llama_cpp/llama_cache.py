@@ -16,7 +16,11 @@ from .llama_types import *
 
 
 class BaseLlamaCache(ABC):
-    """Base cache class for a llama.cpp model."""
+    """Base cache class for a llama.cpp model.
+
+    Prefix lookup retains the first longest match and stops once the entire
+    requested token sequence matches, since no later entry can improve it.
+    """
 
     def __init__(self, capacity_bytes: int = (2 << 30)):
         self.capacity_bytes = capacity_bytes
@@ -75,6 +79,8 @@ class LlamaRAMCache(BaseLlamaCache):
             if prefix_len > min_len:
                 min_len = prefix_len
                 min_key = k
+                if prefix_len == len(key):
+                    break
         return min_key
 
     def __getitem__(self, key: Sequence[int]) -> "llama_cpp.llama.LlamaState":
@@ -131,6 +137,8 @@ class LlamaDiskCache(BaseLlamaCache):
             if prefix_len > min_len:
                 min_len = prefix_len
                 min_key = k  # type: ignore
+                if prefix_len == len(key):
+                    break
         return min_key
 
     def __getitem__(self, key: Sequence[int]) -> "llama_cpp.llama.LlamaState":
