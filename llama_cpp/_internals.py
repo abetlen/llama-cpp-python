@@ -756,6 +756,8 @@ class LlamaSampler:
         sampler = llama_cpp.llama_sampler_init_grammar(
             model.vocab, grammar._grammar.encode("utf-8"), grammar._root.encode("utf-8")
         )
+        if not sampler:
+            raise ValueError("Failed to initialize grammar sampler: invalid grammar")
         llama_cpp.llama_sampler_chain_add(self.sampler, sampler)
 
     def add_grammar_lazy_patterns(
@@ -782,6 +784,8 @@ class LlamaSampler:
             token_array,
             len(trigger_tokens),
         )
+        if not sampler:
+            raise ValueError("Failed to initialize grammar sampler: invalid grammar")
         llama_cpp.llama_sampler_chain_add(self.sampler, sampler)
 
     def add_penalties(
