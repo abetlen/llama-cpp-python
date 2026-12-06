@@ -267,6 +267,52 @@ root ::= "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "10"
     assert number_1 == number_3
 
 
+@pytest.mark.parametrize("requested_n_ctx", [200, 256])
+@pytest.mark.parametrize("logits_all", [False, True])
+def test_generation_with_rounded_context_preserves_token_history(
+    llama_cpp_transformer_model_path, requested_n_ctx, logits_all
+):
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path,
+        n_ctx=requested_n_ctx,
+        logits_all=logits_all,
+        n_threads=1,
+        n_threads_batch=1,
+        n_gpu_layers=0,
+        verbose=False,
+    )
+
+    try:
+        # llama.cpp rounds n_ctx=200 up to 256; 256 is the exact-size control.
+        assert model.n_ctx() == 256
+
+        prompt_tokens = model.tokenize(b"Hello", add_bos=True, special=True)
+        forced_token = model.token_nl()
+        assert forced_token != model.token_eos()
+
+        max_tokens = 205
+        result = model.create_completion(
+            prompt_tokens,
+            max_tokens=max_tokens,
+            temperature=0.0,
+            seed=1337,
+            logit_bias={forced_token: 1000.0},
+        )
+
+        assert result["choices"][0]["finish_reason"] == "length"
+        assert result["usage"]["prompt_tokens"] == len(prompt_tokens)
+        assert result["usage"]["completion_tokens"] == max_tokens
+        assert result["usage"]["total_tokens"] == len(prompt_tokens) + max_tokens
+
+        # The final sampled token is not evaluated until another generation
+        # step, but all evaluated tokens should still be present in history.
+        history = list(model.eval_tokens)
+        assert len(history) == len(prompt_tokens) + max_tokens - 1
+        assert history == prompt_tokens + [forced_token] * (max_tokens - 1)
+    finally:
+        model.close()
+
+
 def test_real_llama_repeated_prompt_cache(llama_cpp_model_path):
     model = llama_cpp.Llama(
         llama_cpp_model_path,
