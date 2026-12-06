@@ -234,6 +234,7 @@ item ::= "- " [^\r\n\x0b\x0c\x85\u2028\u2029]+ "\n"
 
 """llama.cpp json-schema to grammar converter from vendor/llama.cpp/examples/json-schema-to-grammar.py"""
 import json
+import math
 import re
 from typing import List, Optional
 
@@ -305,6 +306,62 @@ def _build_repetition(
             result += f"{item_operator}*"
 
     return result
+
+
+def _build_integer_range(minimum: Optional[int], maximum: Optional[int]) -> str:
+    if minimum is not None and maximum is not None and minimum > maximum:
+        raise ValueError(f"Schema has an empty integer range: {minimum} > {maximum}")
+
+    def digits(lower: str, upper: str) -> str:
+        if lower == upper:
+            return f'"{lower}"'
+        if lower == "0" * len(lower) and upper == "9" * len(upper):
+            return _build_repetition("[0-9]", len(lower), len(lower))
+        if len(lower) == 1:
+            return f"[{lower}-{upper}]"
+        prefix_length = 0
+        while lower[prefix_length] == upper[prefix_length]:
+            prefix_length += 1
+        if prefix_length:
+            return f'"{lower[:prefix_length]}" ' + digits(
+                lower[prefix_length:], upper[prefix_length:]
+            )
+        low_digit, high_digit = int(lower[0]), int(upper[0])
+        remaining = len(lower) - 1
+        alternatives = [f'"{low_digit}" ' + digits(lower[1:], "9" * remaining)]
+        if high_digit > low_digit + 1:
+            alternatives.append(
+                f"[{low_digit + 1}-{high_digit - 1}] "
+                + _build_repetition("[0-9]", remaining, remaining)
+            )
+        alternatives.append(f'"{high_digit}" ' + digits("0" * remaining, upper[1:]))
+        return "(" + " | ".join(alternatives) + ")"
+
+    def unsigned(lower: int, upper: Optional[int]) -> str:
+        first_length = len(str(lower))
+        last_length = len(str(upper)) if upper is not None else first_length
+        alternatives = []
+        for length in range(first_length, last_length + 1):
+            low = max(lower, 10 ** (length - 1) if length > 1 else 0)
+            high = min(upper, 10**length - 1) if upper is not None else 10**length - 1
+            alternatives.append(digits(str(low), str(high)))
+        if upper is None:
+            alternatives.append(
+                "[1-9] " + _build_repetition("[0-9]", first_length, None)
+            )
+        return "(" + " | ".join(alternatives) + ")"
+
+    alternatives = []
+    if minimum is None or minimum < 0:
+        lower = max(1, -maximum) if maximum is not None else 1
+        upper = -minimum if minimum is not None else None
+        alternatives.append('"-" ' + unsigned(lower, upper))
+    if maximum is None or maximum >= 0:
+        lower = max(0, minimum) if minimum is not None else 0
+        alternatives.append(unsigned(lower, maximum))
+        if lower == 0:
+            alternatives.append('"-0"')
+    return "(" + " | ".join(alternatives) + ") space"
 
 
 class BuiltinRule:
@@ -830,6 +887,27 @@ class SchemaConverter:
                 + r' "\"" space',
             )
 
+        elif schema_type == "integer" and any(
+            key in schema
+            for key in ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum")
+        ):
+            lower_bounds = []
+            upper_bounds = []
+            if "minimum" in schema:
+                lower_bounds.append(math.ceil(schema["minimum"]))
+            if "exclusiveMinimum" in schema:
+                lower_bounds.append(math.floor(schema["exclusiveMinimum"]) + 1)
+            if "maximum" in schema:
+                upper_bounds.append(math.floor(schema["maximum"]))
+            if "exclusiveMaximum" in schema:
+                upper_bounds.append(math.ceil(schema["exclusiveMaximum"]) - 1)
+            return self._add_rule(
+                rule_name,
+                _build_integer_range(
+                    max(lower_bounds, default=None), min(upper_bounds, default=None)
+                ),
+            )
+
         elif (schema_type == "object") or (len(schema) == 0):
             return self._add_rule(
                 rule_name, self._add_primitive("object", PRIMITIVE_RULES["object"])
@@ -837,7 +915,7 @@ class SchemaConverter:
 
         else:
             assert schema_type in PRIMITIVE_RULES, f"Unrecognized schema: {schema}"
-            # TODO: support minimum, maximum, exclusiveMinimum, exclusiveMaximum at least for zero
+            # TODO: support numeric bounds for "number" schemas.
             return self._add_primitive(
                 "root" if rule_name == "root" else schema_type,
                 PRIMITIVE_RULES[schema_type],
@@ -942,6 +1020,10 @@ class SchemaConverter:
 
 
 def json_schema_to_gbnf(schema: str, prop_order: Optional[List[str]] = None):
+    """Convert a JSON schema to GBNF, including inclusive/exclusive integer bounds.
+
+    Integer bounds containing no integer raise ValueError.
+    """
     prop_order = prop_order or []
     schema = json.loads(schema)
     prop_order = {name: idx for idx, name in enumerate(prop_order)}
