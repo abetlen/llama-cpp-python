@@ -662,3 +662,54 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+@pytest.mark.parametrize("fraction", [".1", ".123456"])
+@pytest.mark.parametrize("schema_format", ["time", "date-time"])
+def test_real_llama_schema_fractional_seconds(
+    llama_cpp_transformer_model_path, fraction, schema_format
+):
+    import json
+
+    value = "12:34:56" + fraction + "Z"
+    if schema_format == "date-time":
+        value = "2026-11-30T" + value
+    target = json.dumps(value)
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path,
+        n_ctx=128,
+        n_batch=128,
+        n_ubatch=128,
+        n_threads=2,
+        n_gpu_layers=0,
+        verbose=False,
+    )
+    try:
+        vocab = model._model.vocab
+        token_ids = {
+            llama_cpp.llama_vocab_get_text(vocab, i): i
+            for i in range(llama_cpp.llama_vocab_n_tokens(vocab))
+        }
+        tokens = [token_ids[f"<0x{b:02X}>".encode()] for b in target.encode()]
+        prompt = "Time:"
+        prompt_length = len(model.tokenize(prompt.encode()))
+
+        def prefer_target(input_ids, scores):
+            index = len(input_ids) - prompt_length
+            scores[:] = -1000
+            scores[tokens[index] if index < len(tokens) else model.token_eos()] = 0
+            return scores
+
+        output = model.create_completion(
+            prompt,
+            max_tokens=len(tokens) + 1,
+            temperature=0,
+            grammar=llama_cpp.LlamaGrammar.from_json_schema(
+                json.dumps({"type": "string", "format": schema_format})
+            ),
+            logits_processor=llama_cpp.LogitsProcessorList([prefer_target]),
+        )
+        assert output["choices"][0]["text"] == target
+        assert output["choices"][0]["finish_reason"] == "stop"
+    finally:
+        model.close()
