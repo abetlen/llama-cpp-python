@@ -45,6 +45,7 @@ class BaseLlamaTokenizer(abc.ABC):
 class LlamaTokenizer(BaseLlamaTokenizer):
     def __init__(self, llama: llama_cpp.Llama):
         self._model = llama._model  # type: ignore
+        self._llama: Optional[llama_cpp.Llama] = None
 
     def tokenize(
         self, text: bytes, add_bos: bool = True, special: bool = True
@@ -71,7 +72,11 @@ class LlamaTokenizer(BaseLlamaTokenizer):
 
     @classmethod
     def from_ggml_file(cls, path: str) -> "LlamaTokenizer":
-        return cls(llama_cpp.Llama(model_path=path, vocab_only=True))
+        llama = llama_cpp.Llama(model_path=path, vocab_only=True)
+        tokenizer = cls(llama)
+        # The standalone tokenizer must keep its model's owner alive.
+        tokenizer._llama = llama
+        return tokenizer
 
 
 class LlamaHFTokenizer(BaseLlamaTokenizer):
