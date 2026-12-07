@@ -342,7 +342,7 @@ PRIMITIVE_RULES = {
         [],
     ),
     "char": BuiltinRule(
-        r'[^"\\] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])',
+        r'[^"\\\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F])',
         [],
     ),
     "string": BuiltinRule(r'"\"" char* "\"" space', ["char"]),
