@@ -4155,8 +4155,10 @@ def chatml_function_calling(
     model: Optional[str] = None,
     logits_processor: Optional[llama.LogitsProcessorList] = None,
     grammar: Optional[llama.LlamaGrammar] = None,
+    logit_bias: Optional[Dict[str, float]] = None,
     logprobs: Optional[bool] = None,
     top_logprobs: Optional[int] = None,
+    seed: Optional[int] = None,
     **kwargs,  # type: ignore
 ) -> Union[
     llama_types.CreateChatCompletionResponse,
@@ -4286,6 +4288,8 @@ def chatml_function_calling(
                 mirostat_tau=mirostat_tau,
                 mirostat_eta=mirostat_eta,
                 model=model,
+                seed=seed,
+                logit_bias=logit_bias,
                 logits_processor=logits_processor,
                 grammar=grammar,
                 logprobs=top_logprobs if logprobs else None,
@@ -4339,6 +4343,8 @@ def chatml_function_calling(
             mirostat_tau=mirostat_tau,
             mirostat_eta=mirostat_eta,
             model=model,
+            seed=seed,
+            logit_bias=logit_bias,
             logits_processor=logits_processor,
             grammar=grammar,
         )
@@ -4383,6 +4389,8 @@ def chatml_function_calling(
         mirostat_tau=mirostat_tau,
         mirostat_eta=mirostat_eta,
         model=model,
+        seed=seed,
+        logit_bias=logit_bias,
         logits_processor=logits_processor,
         grammar=llama_grammar.LlamaGrammar.from_string(
             initial_gbnf_tool_grammar, verbose=llama.verbose
@@ -4411,6 +4419,8 @@ def chatml_function_calling(
                 mirostat_tau=mirostat_tau,
                 mirostat_eta=mirostat_eta,
                 model=model,
+                seed=seed,
+                logit_bias=logit_bias,
                 logits_processor=logits_processor,
                 grammar=llama_grammar.LlamaGrammar.from_string(
                     follow_up_gbnf_tool_grammar, verbose=llama.verbose
@@ -4458,6 +4468,8 @@ def chatml_function_calling(
                 mirostat_tau=mirostat_tau,
                 mirostat_eta=mirostat_eta,
                 model=model,
+                seed=seed,
+                logit_bias=logit_bias,
                 logits_processor=logits_processor,
                 grammar=grammar,
             )
@@ -4487,6 +4499,8 @@ def chatml_function_calling(
                 mirostat_tau=mirostat_tau,
                 mirostat_eta=mirostat_eta,
                 model=model,
+                seed=seed,
+                logit_bias=logit_bias,
                 logits_processor=logits_processor,
                 grammar=llama_grammar.LlamaGrammar.from_string(
                     follow_up_gbnf_tool_grammar, verbose=llama.verbose
