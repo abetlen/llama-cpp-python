@@ -1427,8 +1427,9 @@ class Llama:
                     if num > k and pattern & char == pattern:
                         multibyte_fix = num - k
 
-            # Stop incomplete bytes from passing
-            if multibyte_fix > 0:
+            reached_token_limit = len(completion_tokens) >= max_tokens
+            # Wait for a complete UTF-8 character while the token budget allows it.
+            if multibyte_fix > 0 and not reached_token_limit:
                 multibyte_fix -= 1
                 continue
 
@@ -1447,16 +1448,16 @@ class Llama:
                 )
                 remaining_length = len(remaining_text)
 
-                # We want to avoid yielding any characters from
-                # the generated text if they are part of a stop
-                # sequence.
+                # Hold possible stop prefixes while generation can continue.
+                # Log probabilities retain their existing per-token flush.
                 first_stop_position = 0
-                for s in stop_sequences:
-                    for i in range(min(len(s), remaining_length), 0, -1):
-                        if remaining_text.endswith(s[:i]):
-                            if i > first_stop_position:
-                                first_stop_position = i
-                            break
+                if not reached_token_limit or logprobs is not None:
+                    for s in stop_sequences:
+                        for i in range(min(len(s), remaining_length), 0, -1):
+                            if remaining_text.endswith(s[:i]):
+                                if i > first_stop_position:
+                                    first_stop_position = i
+                                break
 
                 token_end_position = 0
 
@@ -1539,7 +1540,6 @@ class Llama:
                         }
                 else:
                     while len(remaining_tokens) > 0:
-                        decode_success = False
                         for i in range(1, len(remaining_tokens) + 1):
                             try:
                                 bs = self.detokenize(
@@ -1548,15 +1548,15 @@ class Llama:
                                     + completion_tokens[:returned_tokens],
                                 )
                                 ts = bs.decode("utf-8")
-                                decode_success = True
                                 break
                             except UnicodeError:
                                 pass
                         else:
-                            break
-                        if not decode_success:
-                            # all remaining tokens cannot be decoded to a UTF-8 character
-                            break
+                            if not reached_token_limit:
+                                break
+                            # Keep complete characters when the final bytes are partial.
+                            bs = remaining_text[token_end_position:]
+                            ts = bs.decode("utf-8", errors="ignore")
                         token_end_position += len(bs)
                         if token_end_position > (
                             remaining_length - first_stop_position
@@ -1580,8 +1580,8 @@ class Llama:
                             ],
                         }
 
-            if len(completion_tokens) >= max_tokens:
-                text = self.detokenize(completion_tokens, prev_tokens=prompt_tokens)
+            if reached_token_limit:
+                text = all_text
                 finish_reason = "length"
                 break
 
