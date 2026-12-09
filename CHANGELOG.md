@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- fix: serialize concurrent embed calls on one Llama instance by @whoashish115
+- fix: serialize concurrent embed calls on one Llama instance by @whoashish115 in #2488
 - feat: update llama.cpp to ggml-org/llama.cpp@56354d960
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds
