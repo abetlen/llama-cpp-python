@@ -10,6 +10,7 @@ import typing
 import random
 import fnmatch
 import warnings
+import threading
 import contextlib
 import multiprocessing
 
@@ -430,6 +431,7 @@ class Llama:
                 )
             )
         )
+        self._embed_lock = threading.Lock()
 
         self._lora_adapter: Optional[llama_cpp.llama_adapter_lora_p] = None
 
@@ -1080,6 +1082,18 @@ class Llama:
         Returns:
             A list of embeddings
         """
+        # Every call reuses the same context and batch, and overlapping calls
+        # abort the process inside llama.cpp, so let only one run at a time.
+        with self._embed_lock:
+            return self._embed(input, normalize, truncate, return_count)
+
+    def _embed(
+        self,
+        input: Union[str, List[str]],
+        normalize: bool,
+        truncate: bool,
+        return_count: bool,
+    ):
         n_embd = self.n_embd()
         n_batch = self.n_batch
         n_seq_max = self.context_params.n_seq_max
