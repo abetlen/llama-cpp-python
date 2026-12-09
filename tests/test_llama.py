@@ -1,6 +1,7 @@
 import ctypes
 import itertools
 import multiprocessing
+from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 from scipy.special import log_softmax
@@ -662,3 +663,24 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+def test_real_llama_concurrent_embeddings(llama_cpp_embedding_model_path):
+    model = llama_cpp.Llama(
+        llama_cpp_embedding_model_path,
+        n_ctx=32,
+        n_batch=32,
+        n_ubatch=32,
+        n_threads=multiprocessing.cpu_count(),
+        n_threads_batch=multiprocessing.cpu_count(),
+        flash_attn=False,
+        embedding=True,
+    )
+    prompts = [f"Prompt number {i}" for i in range(16)]
+    expected = [model.embed(prompt) for prompt in prompts]
+
+    with ThreadPoolExecutor(max_workers=8) as executor:
+        results = list(executor.map(model.embed, prompts))
+
+    for result, individual in zip(results, expected):
+        np.testing.assert_allclose(result, individual, rtol=1e-4, atol=1e-4)
