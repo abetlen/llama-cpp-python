@@ -2194,6 +2194,7 @@ def functionary_v1_v2_chat_handler(
                         ],
                     )
                     first = False
+                arguments = chunk["choices"][0]["text"]
                 if tools is not None:
                     func_call_dict = {
                         "tool_calls": [
@@ -2203,7 +2204,7 @@ def functionary_v1_v2_chat_handler(
                                 "type": "function",
                                 "function": {
                                     "name": None,
-                                    "arguments": chunk["choices"][0]["text"].rstrip(),
+                                    "arguments": arguments,
                                 },
                             }
                         ]
@@ -2212,10 +2213,10 @@ def functionary_v1_v2_chat_handler(
                     func_call_dict = {
                         "function_call": {
                             "name": None,
-                            "arguments": chunk["choices"][0]["text"].rstrip(),
+                            "arguments": arguments,
                         }
                     }
-                if len(chunk["choices"][0]["text"].rstrip()) > 0:
+                if arguments:
                     yield llama_types.CreateChatCompletionStreamResponse(
                         id="chat" + chunk["id"],
                         object="chat.completion.chunk",
@@ -2446,8 +2447,9 @@ def functionary_v1_v2_chat_handler(
                     # Check whether the model wants to generate another turn
                     completion_text = ""
                     for chunk in completion:
-                        completion_text += chunk["choices"][0]["text"]
-                        if len(chunk["choices"][0]["text"].rstrip()) > 0:
+                        arguments = chunk["choices"][0]["text"]
+                        completion_text += arguments
+                        if arguments:
                             if tools is not None:
                                 func_call_dict = {
                                     "tool_calls": [
@@ -2457,9 +2459,7 @@ def functionary_v1_v2_chat_handler(
                                             "type": "function",
                                             "function": {
                                                 "name": None,
-                                                "arguments": chunk["choices"][0][
-                                                    "text"
-                                                ].rstrip(),
+                                                "arguments": arguments,
                                             },
                                         }
                                     ]
@@ -2468,9 +2468,7 @@ def functionary_v1_v2_chat_handler(
                                 func_call_dict = {
                                     "function_call": {
                                         "name": None,
-                                        "arguments": chunk["choices"][0][
-                                            "text"
-                                        ].rstrip(),
+                                        "arguments": arguments,
                                     }
                                 }
                             yield llama_types.CreateChatCompletionStreamResponse(
