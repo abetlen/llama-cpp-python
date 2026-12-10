@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- fix: preserve native cleanup callbacks during interpreter shutdown by @emme1t in #2397
 - feat: update llama.cpp to ggml-org/llama.cpp@56354d960
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds
