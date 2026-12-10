@@ -602,6 +602,8 @@ print(response["choices"][0]["text"])
 
 **Note**: Multi-modal models also support tool calling and JSON mode.
 
+To read WebP images on systems without a native WebP decoder, install Pillow with `pip install Pillow`.
+
 <details>
 <summary>Loading a Local Image</summary>
 
