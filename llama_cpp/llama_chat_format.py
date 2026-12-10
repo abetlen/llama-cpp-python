@@ -5,6 +5,8 @@ import sys
 import json
 import ctypes
 import dataclasses
+import hashlib
+import io
 import random
 import string
 
@@ -2732,6 +2734,46 @@ def functionary_v1_v2_chat_handler(
         )
 
 
+def _create_mtmd_bitmap(mtmd, ctx, image_bytes: bytes, verbose: bool):
+    if ctx is None:
+        raise ValueError("mtmd context not initialized")
+
+    with suppress_stdout_stderr(disable=verbose):
+        bitmap = mtmd.mtmd_helper_bitmap_init_from_buf(
+            ctx,
+            (ctypes.c_uint8 * len(image_bytes)).from_buffer_copy(image_bytes),
+            len(image_bytes),
+            False,
+        )
+    if bitmap is not None:
+        return bitmap
+
+    if not (image_bytes.startswith(b"RIFF") and image_bytes[8:12] == b"WEBP"):
+        raise ValueError("Failed to create bitmap from image bytes")
+
+    try:
+        from PIL import Image
+    except ImportError as exc:
+        raise ValueError(
+            "Install Pillow to decode WebP images when native decoding fails"
+        ) from exc
+
+    try:
+        with Image.open(io.BytesIO(image_bytes), formats=["WEBP"]) as image:
+            rgb = image.convert("RGB")
+            data = rgb.tobytes()
+            pixels = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
+            bitmap = mtmd.mtmd_bitmap_init(rgb.width, rgb.height, pixels)
+    except OSError as exc:
+        raise ValueError("Failed to create bitmap from image bytes") from exc
+    if bitmap is None:
+        raise ValueError("Failed to create bitmap from image bytes")
+
+    # Match the native helper's cache ID for the original encoded image.
+    mtmd.mtmd_bitmap_set_id(bitmap, hashlib.sha256(image_bytes).hexdigest().encode())
+    return bitmap
+
+
 class Llava15ChatHandler:
     DEFAULT_SYSTEM_MESSAGE: Optional[str] = (
         "A chat between a curious human and an artificial intelligence assistant. The assistant gives helpful, detailed, and polite answers to the human's questions."
@@ -2830,22 +2872,9 @@ class Llava15ChatHandler:
 
     def _create_bitmap_from_bytes(self, image_bytes: bytes):
         """Create mtmd_bitmap from image bytes."""
-        if self.mtmd_ctx is None:
-            raise ValueError("mtmd context not initialized")
-
-        with suppress_stdout_stderr(disable=self.verbose):
-            # Create bitmap from buffer using helper function
-            bitmap = self._mtmd_cpp.mtmd_helper_bitmap_init_from_buf(
-                self.mtmd_ctx,
-                (ctypes.c_uint8 * len(image_bytes)).from_buffer(bytearray(image_bytes)),
-                len(image_bytes),
-                False,
-            )
-
-            if bitmap is None:
-                raise ValueError("Failed to create bitmap from image bytes")
-
-            return bitmap
+        return _create_mtmd_bitmap(
+            self._mtmd_cpp, self.mtmd_ctx, image_bytes, self.verbose
+        )
 
     def __call__(
         self,
@@ -3324,21 +3353,9 @@ class MTMDChatHandler:
         return self._load_image(image_url)
 
     def _create_bitmap_from_bytes(self, image_bytes: bytes):
-        if self.mtmd_ctx is None:
-            raise ValueError("mtmd context not initialized")
-
-        with suppress_stdout_stderr(disable=self.verbose):
-            bitmap = self._mtmd_cpp.mtmd_helper_bitmap_init_from_buf(
-                self.mtmd_ctx,
-                (ctypes.c_uint8 * len(image_bytes)).from_buffer(bytearray(image_bytes)),
-                len(image_bytes),
-                False,
-            )
-
-            if bitmap is None:
-                raise ValueError("Failed to create bitmap from image bytes")
-
-            return bitmap
+        return _create_mtmd_bitmap(
+            self._mtmd_cpp, self.mtmd_ctx, image_bytes, self.verbose
+        )
 
     def _get_chat_template(self, llama_model: llama.Llama) -> str:
         chat_template = llama_model.metadata.get("tokenizer.chat_template")
