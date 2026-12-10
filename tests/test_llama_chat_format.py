@@ -1,6 +1,8 @@
 import json
 
 import jinja2
+import pytest
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 
 from llama_cpp import (
     ChatCompletionRequestUserMessage,
@@ -9,6 +11,30 @@ import llama_cpp.llama_types as llama_types
 import llama_cpp.llama_chat_format as llama_chat_format
 
 from llama_cpp.llama_chat_format import hf_tokenizer_config_to_chat_formatter
+
+
+@pytest.mark.parametrize("content", ["Hello", [{"type": "text", "text": "Hello"}]])
+def test_llava15_user_turns(content):
+    template = ImmutableSandboxedEnvironment(
+        trim_blocks=True, lstrip_blocks=True
+    ).from_string(llama_chat_format.Llava15ChatHandler.CHAT_FORMAT)
+    messages = [
+        {"role": "user", "content": content},
+        {"role": "assistant", "content": "Hi"},
+        {
+            "role": "user",
+            "content": [
+                {"type": "text", "text": "Describe it"},
+                {"type": "image_url", "image_url": {"url": "image.png"}},
+            ],
+        },
+    ]
+    prompt = template.render(messages=messages, add_generation_prompt=True)
+    assert prompt.count("USER: ") == 2
+    assert "USER: Hello" in prompt
+    assert "ASSISTANT: Hi" in prompt
+    assert "USER: image.pngDescribe it" in prompt
+    assert prompt.endswith("ASSISTANT: ")
 
 
 def test_mistral_instruct():
