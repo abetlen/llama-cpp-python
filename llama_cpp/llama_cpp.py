@@ -1172,6 +1172,15 @@ It might not exist for progress report where '.' is output repeatedly."""
 #     const struct llama_model_tensor_override * tt_overrides; // pointer to tensor overrides
 #     const int32_t * prune_layers;                            // pointer to layer indices to prune
 #     size_t max_buf_size;                                     // max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
+#     const struct llama_model_imatrix_data * activations;        // pointer to activations data
+#     const struct llama_model_imatrix_data * statistics;         // pointer to statistics data
+#     const char * const * stats_schema;                          // pointer to statistics schema names
+#     float target_bpw;                                           // target bits per weight (bpw)
+#     int64_t target_size;                                        // target file size in bytes
+#     const char * state_file;                                    // pointer to bpw state file
+#     const enum ggml_type * target_exclude;                      // pointer to excluded GGML_TYPEs
+#     ggml_abort_callback abort_callback;                         // callback to abort quantization
+#     void * abort_callback_data;                                 // pointer to user data for abort_callback
 # } llama_model_quantize_params;
 class llama_model_quantize_params(ctypes.Structure):
     """Parameters for llama_model_quantize
@@ -1192,6 +1201,15 @@ class llama_model_quantize_params(ctypes.Structure):
         tt_overrides (ctypes.Array[llama_model_tensor_override]): pointer to tensor overrides
         prune_layers (ctypes.Array[ctypes.c_int32]): pointer to layer indices to prune
         max_buf_size (int): max bytes of tensor rows kept in memory at once, 0 = default (8 GiB)
+        activations (ctypes.Array[llama_model_imatrix_data]): pointer to activations data
+        statistics (ctypes.Array[llama_model_imatrix_data]): pointer to statistics data
+        stats_schema (ctypes.Array[ctypes.c_char_p]): pointer to statistics schema names
+        target_bpw (float): target bits per weight (bpw)
+        target_size (int): target file size in bytes
+        state_file (bytes): pointer to bpw state file
+        target_exclude (ctypes.Array[ctypes.c_int]): pointer to excluded GGML_TYPEs
+        abort_callback (ggml_abort_callback): callback to abort quantization
+        abort_callback_data (ctypes.c_void_p): pointer to user data for abort_callback
     """
 
     if TYPE_CHECKING:
@@ -1210,6 +1228,15 @@ class llama_model_quantize_params(ctypes.Structure):
         tt_overrides: CtypesPointer[llama_model_tensor_override]
         prune_layers: CtypesPointer[ctypes.c_int32]
         max_buf_size: int
+        activations: CtypesPointer[llama_model_imatrix_data]
+        statistics: CtypesPointer[llama_model_imatrix_data]
+        stats_schema: CtypesPointer[ctypes.c_char_p]
+        target_bpw: float
+        target_size: int
+        state_file: bytes
+        target_exclude: CtypesPointer[ctypes.c_int]
+        abort_callback: Callable[[ctypes.c_void_p], bool]
+        abort_callback_data: ctypes.c_void_p
 
     _fields_ = [
         ("nthread", ctypes.c_int32),
@@ -1227,6 +1254,15 @@ class llama_model_quantize_params(ctypes.Structure):
         ("tt_overrides", ctypes.POINTER(llama_model_tensor_override)),
         ("prune_layers", ctypes.POINTER(ctypes.c_int32)),
         ("max_buf_size", ctypes.c_size_t),
+        ("activations", ctypes.POINTER(llama_model_imatrix_data)),
+        ("statistics", ctypes.POINTER(llama_model_imatrix_data)),
+        ("stats_schema", ctypes.POINTER(ctypes.c_char_p)),
+        ("target_bpw", ctypes.c_float),
+        ("target_size", ctypes.c_int64),
+        ("state_file", ctypes.c_char_p),
+        ("target_exclude", ctypes.POINTER(ctypes.c_int)),
+        ("abort_callback", ggml_abort_callback),
+        ("abort_callback_data", ctypes.c_void_p),
     ]
 
 
