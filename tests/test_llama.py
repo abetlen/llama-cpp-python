@@ -1,6 +1,10 @@
 import ctypes
 import itertools
+import json
 import multiprocessing
+import sys
+from contextlib import closing
+from types import SimpleNamespace
 
 import numpy as np
 from scipy.special import log_softmax
@@ -55,6 +59,98 @@ def test_llama_cpp_tokenization():
     assert tokens[-1] != llama.token_eos()
     assert tokens == [llama.token_bos()]
     assert text == llama.detokenize(tokens)
+
+
+@pytest.mark.parametrize("forced", [False, True], ids=["auto", "forced"])
+@pytest.mark.parametrize("legacy", [False, True], ids=["tool-calls", "function-call"])
+@pytest.mark.parametrize(
+    ("pieces", "city"),
+    [
+        (['{"city":"New ', " ", 'York"}'], "New  York"),
+        (['{"city":"Pa', 'ris"}'], "Paris"),
+    ],
+    ids=["whitespace", "plain"],
+)
+def test_functionary_v2_stream_preserves_arguments(
+    monkeypatch, forced, legacy, pieces, city
+):
+    # The handler imports AutoTokenizer for an annotation. A local template
+    # stub keeps this test independent of the optional transformers package.
+    monkeypatch.setitem(
+        sys.modules, "transformers", SimpleNamespace(AutoTokenizer=object)
+    )
+    hf_tokenizer = SimpleNamespace(
+        additional_special_tokens=[],
+        apply_chat_template=lambda messages, tokenize: "prompt",
+    )
+
+    function = {
+        "name": "lookup",
+        "parameters": {
+            "type": "object",
+            "properties": {"city": {"type": "string"}},
+            "required": ["city"],
+        },
+    }
+    if legacy:
+        request = {
+            "functions": [function],
+            "function_call": {"name": "lookup"} if forced else "auto",
+        }
+    else:
+        request = {
+            "tools": [{"type": "function", "function": function}],
+            "tool_choice": (
+                {"type": "function", "function": {"name": "lookup"}}
+                if forced
+                else "auto"
+            ),
+        }
+
+    responses = iter([pieces] if forced else [["lookup"], pieces, []])
+
+    def create_completion(*, stream, **kwargs):
+        assert stream
+        for text, finish_reason in [
+            *((piece, None) for piece in next(responses)),
+            ("", "stop"),
+        ]:
+            yield {
+                "id": "cmpl-test",
+                "created": 1,
+                "model": "test",
+                "choices": [
+                    {"text": text, "logprobs": None, "finish_reason": finish_reason}
+                ],
+            }
+
+    arguments = []
+    with closing(
+        llama_cpp.Llama(
+            model_path=MODEL,
+            vocab_only=True,
+            chat_format="functionary-v2",
+            verbose=False,
+        )
+    ) as llm:
+        monkeypatch.setattr(llm.tokenizer_, "hf_tokenizer", hf_tokenizer, raising=False)
+        monkeypatch.setattr(llm, "create_completion", create_completion)
+        for chunk in llm.create_chat_completion(
+            messages=[{"role": "user", "content": "Look up a city."}],
+            stream=True,
+            **request,
+        ):
+            delta = chunk["choices"][0]["delta"]
+            if legacy:
+                if (call := delta.get("function_call")) is not None:
+                    arguments.append(call["arguments"])
+            else:
+                arguments.extend(
+                    call["function"]["arguments"]
+                    for call in delta.get("tool_calls") or []
+                )
+
+    assert json.loads("".join(arguments)) == {"city": city}
 
 
 @pytest.fixture
