@@ -146,7 +146,7 @@ if (LLAMA_BUILD)
 
     llama_cpp_python_install_target(ggml-amx)
     llama_cpp_python_install_target(ggml-blas)
-    llama_cpp_python_install_target(ggml-can)
+    llama_cpp_python_install_target(ggml-cann)
     llama_cpp_python_install_target(ggml-cpu)
     llama_cpp_python_install_target(ggml-cuda)
     llama_cpp_python_install_target(ggml-hip)
