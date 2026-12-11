@@ -233,6 +233,9 @@ class Jinja2ChatFormatter(ChatFormatter):
         # https://github.com/huggingface/transformers/blob/39603d0e5cdb6f00e8d473d7fcbb01032d709181/src/transformers/utils/chat_template_utils.py#L481-L484
         environment.filters["tojson"] = self.tojson
         self._environment = environment.from_string(self.template)
+        self._requires_object_arguments = _template_requires_object_arguments(
+            self._environment
+        )
 
     @staticmethod
     def strftime_now(f: str) -> str:
@@ -267,6 +270,9 @@ class Jinja2ChatFormatter(ChatFormatter):
         def raise_exception(message: str):
             raise ValueError(message)
 
+        if self._requires_object_arguments:
+            messages = _parse_tool_call_arguments(messages)
+
         prompt = self._environment.render(
             messages=messages,
             eos_token=self.eos_token,
@@ -300,6 +306,110 @@ class Jinja2ChatFormatter(ChatFormatter):
 
     def to_chat_handler(self) -> LlamaChatCompletionHandler:
         return chat_formatter_to_chat_completion_handler(self)
+
+
+class _ToolCallArgumentsProbe(dict):
+    """A dict that records whether a chat template read its values."""
+
+    read = False
+
+    def __getitem__(self, key: Any) -> Any:
+        self.read = True
+        return super().__getitem__(key)
+
+    def get(self, *args: Any) -> Any:
+        self.read = True
+        return super().get(*args)
+
+    def items(self) -> Any:
+        self.read = True
+        return super().items()
+
+
+def _template_requires_object_arguments(template: jinja2.Template) -> bool:
+    """Whether the template reads tool call arguments as a mapping.
+
+    Mirrors llama.cpp's ``supports_object_arguments`` capability check in
+    ``common/jinja/caps.cpp``: render a tool call with mapping arguments and see
+    whether the template reads them."""
+    arguments = _ToolCallArgumentsProbe(arg="value")
+    try:
+        template.render(
+            messages=[
+                {"role": "user", "content": "User message"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call00001",
+                            "type": "function",
+                            "function": {"name": "tool1", "arguments": arguments},
+                        }
+                    ],
+                },
+                {
+                    "role": "tool",
+                    "content": "Tool response",
+                    "tool_call_id": "call00001",
+                },
+                {
+                    "role": "assistant",
+                    "content": "The tool response was 'tool response'",
+                },
+                {"role": "user", "content": "User message"},
+            ],
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "tool1",
+                        "description": "Tool description",
+                        "parameters": {
+                            "type": "object",
+                            "properties": {
+                                "arg": {
+                                    "type": "string",
+                                    "description": "Arg description",
+                                }
+                            },
+                            "required": ["arg"],
+                        },
+                    },
+                }
+            ],
+            bos_token="",
+            eos_token="",
+            add_generation_prompt=True,
+            strftime_now=Jinja2ChatFormatter.strftime_now,
+        )
+    except Exception:
+        # Nothing can be inferred from a template that fails on the probe.
+        return False
+    return arguments.read
+
+
+def _parse_tool_call_arguments(
+    messages: List[llama_types.ChatCompletionRequestMessage],
+) -> List[Any]:
+    """Copy ``messages``, parsing JSON string tool call arguments into dicts."""
+
+    def parse(tool_call: Dict[str, Any]) -> Dict[str, Any]:
+        function = tool_call.get("function") or {}
+        try:
+            arguments = json.loads(function.get("arguments"))
+        except (TypeError, ValueError):
+            return tool_call
+        if not isinstance(arguments, dict):
+            return tool_call
+        return {**tool_call, "function": {**function, "arguments": arguments}}
+
+    return [
+        {**message, "tool_calls": [parse(call) for call in message["tool_calls"]]}
+        if message.get("tool_calls")
+        else message
+        for message in messages
+    ]
 
 
 def _convert_text_completion_logprobs_to_chat(
@@ -3452,6 +3562,8 @@ class MTMDChatHandler:
         )
         template_env.filters["tojson"] = Jinja2ChatFormatter.tojson
         template = template_env.from_string(self._get_chat_template(llama))
+        if _template_requires_object_arguments(template):
+            messages = _parse_tool_call_arguments(messages)
 
         def raise_exception(message: str):
             raise ValueError(message)

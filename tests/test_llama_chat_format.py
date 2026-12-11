@@ -92,3 +92,61 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+def _tool_call_messages(arguments: str):
+    return [
+        {"role": "user", "content": "Weather in Paris?"},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_0",
+                    "type": "function",
+                    "function": {"name": "get_weather", "arguments": arguments},
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_0", "content": "18C"},
+    ]
+
+
+def test_jinja2_chat_formatter_parses_arguments_for_mapping_templates():
+    # Qwen3.6, Qwen3-Coder, GLM and MiniMax templates iterate the arguments.
+    chat_formatter = llama_chat_format.Jinja2ChatFormatter(
+        template="{% for message in messages %}{% for tool_call in message.tool_calls or [] %}{{ tool_call.function.name }}({% for key, value in tool_call.function.arguments|items %}{{ key }}={{ value }}{% endfor %}){% endfor %}{% endfor %}",
+        eos_token="</s>",
+        bos_token="<s>",
+    )
+    messages = _tool_call_messages('{"city": "Paris"}')
+
+    assert chat_formatter(messages=messages).prompt == "get_weather(city=Paris)"
+    assert messages == _tool_call_messages('{"city": "Paris"}')
+
+
+def test_jinja2_chat_formatter_keeps_arguments_for_string_templates():
+    # DeepSeek-V3 concatenates the arguments, which fails on a dict.
+    chat_formatter = llama_chat_format.Jinja2ChatFormatter(
+        template="{% for message in messages %}{% for tool_call in message.tool_calls or [] %}{{ tool_call.function.name + ' ' + tool_call.function.arguments }}{% endfor %}{% endfor %}",
+        eos_token="</s>",
+        bos_token="<s>",
+    )
+    messages = _tool_call_messages('{"city": "Paris"}')
+
+    assert chat_formatter(messages=messages).prompt == 'get_weather {"city": "Paris"}'
+
+
+def test_jinja2_chat_formatter_round_trips_tool_call_arguments():
+    # DeepSeek-V4.1 renders string arguments as one parameter instead of failing.
+    chat_formatter = llama_chat_format.Jinja2ChatFormatter(
+        template="{% for message in messages %}{% for tool_call in message.tool_calls or [] %}{% set fn = tool_call.function %}{% set args = fn.arguments if fn.arguments is mapping else {'arguments': fn.arguments} %}{% for key, value in args.items() %}<{{ key }}>{{ value }}</{{ key }}>{% endfor %}{% endfor %}{% endfor %}",
+        eos_token="</s>",
+        bos_token="<s>",
+    )
+
+    prompt = chat_formatter(messages=_tool_call_messages('{"city": "Paris"}')).prompt
+    assert prompt == "<city>Paris</city>"
+
+    prompt = chat_formatter(messages=_tool_call_messages("not json")).prompt
+    assert prompt == "<arguments>not json</arguments>"
