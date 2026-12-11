@@ -1,6 +1,7 @@
 import ctypes
 import itertools
 import multiprocessing
+import types
 
 import numpy as np
 from scipy.special import log_softmax
@@ -662,3 +663,47 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+def _sample_first_tokens(n_draws, **sampler_kwargs):
+    """Draw tokens from `Llama._init_sampler` chains over fixed logits without a model."""
+    n_vocab = 64
+    logits = -np.arange(n_vocab, dtype=np.single)
+    tokens = []
+    for seed in range(n_draws):
+        llama = types.SimpleNamespace(
+            _n_vocab=n_vocab,
+            _seed=seed,
+            last_n_tokens_size=64,
+            _model=None,
+            _input_ids=[],
+        )
+        sampler = llama_cpp.Llama._init_sampler(llama, **sampler_kwargs)
+        token_data_array = internals.LlamaTokenDataArray(n_vocab=n_vocab)
+        token_data_array.copy_logits(logits)
+        token_data_array.candidates.selected = -1
+        llama_cpp.llama_sampler_apply(
+            sampler.sampler, ctypes.byref(token_data_array.candidates)
+        )
+        selected = token_data_array.candidates.selected
+        tokens.append(int(token_data_array.candidates.data[selected].id))
+        sampler.close()
+    return tokens
+
+
+@pytest.mark.parametrize("mirostat_mode", [1, 2])
+def test_mirostat_applies_temperature(mirostat_mode):
+    low_temp = _sample_first_tokens(
+        100, temp=0.05, mirostat_mode=mirostat_mode, mirostat_tau=5.0
+    )
+    high_temp = _sample_first_tokens(
+        100, temp=5.0, mirostat_mode=mirostat_mode, mirostat_tau=5.0
+    )
+
+    assert set(low_temp) == {0}
+    assert len(set(high_temp)) > len(set(low_temp))
+
+
+@pytest.mark.parametrize("temp", [0.0, -1.0])
+def test_non_positive_temperature_is_greedy(temp):
+    assert set(_sample_first_tokens(100, temp=temp)) == {0}
