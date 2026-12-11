@@ -759,13 +759,12 @@ class Llama:
         if grammar is not None:
             sampler.add_grammar(self._model, grammar)
 
-        if temp < 0.0:
-            sampler.add_dist(self._seed)
-        elif temp == 0.0:
+        if temp <= 0.0:
             sampler.add_greedy()
         else:
             if mirostat_mode == 1:
                 mirostat_m = 100
+                sampler.add_temp(temp)
                 sampler.add_mirostat(
                     self._n_vocab,
                     self._seed,
@@ -774,6 +773,7 @@ class Llama:
                     mirostat_m,
                 )
             elif mirostat_mode == 2:
+                sampler.add_temp(temp)
                 sampler.add_mirostat_v2(
                     self._seed,
                     mirostat_tau,
