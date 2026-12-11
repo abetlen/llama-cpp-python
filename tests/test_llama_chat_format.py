@@ -37,6 +37,45 @@ def test_mistral_instruct():
     assert prompt == reference
 
 
+def test_jinja2_chat_formatter_renders_empty_content_for_messages_without_content():
+    # gpt-oss, Qwen3 and Phi-3.5 templates search or concatenate the content.
+    chat_formatter = llama_chat_format.Jinja2ChatFormatter(
+        template="{% for message in messages %}{{ message.role + ':' + message.content + ';' }}{% endfor %}",
+        eos_token="</s>",
+        bos_token="<s>",
+    )
+    tool_calls = [
+        {
+            "id": "call_0",
+            "type": "function",
+            "function": {"name": "get_weather", "arguments": "{}"},
+        }
+    ]
+    messages = [
+        {"role": "user", "content": "Weather in Paris?"},
+        {"role": "assistant", "content": None, "tool_calls": tool_calls},
+        {"role": "tool", "tool_call_id": "call_0", "content": "18C"},
+        {"role": "assistant", "tool_calls": tool_calls},
+    ]
+
+    prompt = chat_formatter(messages=messages).prompt
+
+    assert prompt == "user:Weather in Paris?;assistant:;tool:18C;assistant:;"
+    assert messages[1]["content"] is None
+    assert "content" not in messages[3]
+
+
+def test_mtmd_chat_handler_renders_empty_content_for_messages_without_content():
+    message = {"role": "assistant", "content": None}
+
+    converted = llama_chat_format.MTMDChatHandler._convert_message_for_template(
+        message, "<__media__>"
+    )
+
+    assert converted == {"role": "assistant", "content": ""}
+    assert message["content"] is None
+
+
 mistral_7b_tokenizer_config = """{
   "add_bos_token": true,
   "add_eos_token": false,

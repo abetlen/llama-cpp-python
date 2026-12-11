@@ -264,6 +264,12 @@ class Jinja2ChatFormatter(ChatFormatter):
         tool_choice: Optional[llama_types.ChatCompletionToolChoiceOption] = None,
         **kwargs: Any,
     ) -> ChatFormatterResponse:
+        # Like llama.cpp, templates get "" for a message without content, e.g. a tool call turn.
+        messages = [
+            {**message, "content": ""} if message.get("content") is None else message
+            for message in messages
+        ]
+
         def raise_exception(message: str):
             raise ValueError(message)
 
@@ -3366,6 +3372,8 @@ class MTMDChatHandler:
     ) -> Dict[str, Any]:
         message_dict = dict(message)
         content = message_dict.get("content")
+        if content is None:
+            message_dict["content"] = ""
         if isinstance(content, list):
             message_dict["content"] = [
                 cls._convert_content_part_for_template(part, media_marker)
