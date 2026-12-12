@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- fix(grammar): preserve optional properties in allOf schemas by @Chorispora
 - feat: update llama.cpp to ggml-org/llama.cpp@56354d960
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds

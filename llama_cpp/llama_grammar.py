@@ -740,26 +740,24 @@ class SchemaConverter:
             )
 
         elif schema_type in (None, "object") and "allOf" in schema:
-            required = set()
+            required = set(schema.get("required", []))
             properties = []
             hybrid_name = name
 
-            def add_component(comp_schema, is_required):
+            def add_component(comp_schema, collect_required):
                 if (ref := comp_schema.get("$ref")) is not None:
                     comp_schema = self._refs[ref]
 
-                if "properties" in comp_schema:
-                    for prop_name, prop_schema in comp_schema["properties"].items():
-                        properties.append((prop_name, prop_schema))
-                        if is_required:
-                            required.add(prop_name)
+                if collect_required:
+                    required.update(comp_schema.get("required", []))
+                properties.extend(comp_schema.get("properties", {}).items())
 
             for t in schema["allOf"]:
                 if "anyOf" in t:
                     for tt in t["anyOf"]:
-                        add_component(tt, is_required=False)
+                        add_component(tt, collect_required=False)
                 else:
-                    add_component(t, is_required=True)
+                    add_component(t, collect_required=True)
 
             return self._add_rule(
                 rule_name,
