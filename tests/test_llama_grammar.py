@@ -76,3 +76,20 @@ def test_grammar_anyof():
     grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(sch))
 
     # assert grammar.grammar is not None
+
+
+def test_allof_preserves_optional_properties():
+    fields = {
+        "type": "object",
+        "properties": {"name": {"type": "string"}, "age": {"type": "integer"}},
+    }
+    schema = {
+        "$defs": {"fields": fields},
+        "allOf": [{"$ref": "#/$defs/fields"}, {"required": ["name"]}],
+    }
+
+    grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(schema))
+    expected = llama_cpp.LlamaGrammar.from_json_schema(
+        json.dumps({**fields, "required": ["name"]})
+    )
+    assert grammar._grammar == expected._grammar
