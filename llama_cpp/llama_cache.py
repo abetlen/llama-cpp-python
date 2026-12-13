@@ -48,7 +48,11 @@ class BaseLlamaCache(ABC):
 
 
 class LlamaRAMCache(BaseLlamaCache):
-    """Cache for a llama.cpp model using RAM."""
+    """Cache for a llama.cpp model using RAM.
+
+    States larger than capacity_bytes are not admitted or allowed to replace
+    resident states. Capacity reductions still evict least-recently-used states.
+    """
 
     def __init__(self, capacity_bytes: int = (2 << 30)):
         super().__init__(capacity_bytes)
@@ -91,9 +95,10 @@ class LlamaRAMCache(BaseLlamaCache):
 
     def __setitem__(self, key: Sequence[int], value: "llama_cpp.llama.LlamaState"):
         key = tuple(key)
-        if key in self.cache_state:
-            del self.cache_state[key]
-        self.cache_state[key] = value
+        if value.llama_state_size <= self.capacity_bytes:
+            if key in self.cache_state:
+                del self.cache_state[key]
+            self.cache_state[key] = value
         while self.cache_size > self.capacity_bytes and len(self.cache_state) > 0:
             self.cache_state.popitem(last=False)
 
