@@ -178,6 +178,9 @@ class RouteErrorHandler(APIRoute):
                 # api key check failed
                 raise unauthorized
             except Exception as exc:
+                metrics = getattr(request.state, "inference_metrics", None)
+                if metrics is not None:
+                    metrics.record["error_type"] = type(exc).__name__
                 json_body = await request.json()
                 try:
                     if "messages" in json_body:
