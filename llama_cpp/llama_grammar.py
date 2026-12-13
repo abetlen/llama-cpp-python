@@ -911,10 +911,10 @@ class SchemaConverter:
                         f"{name}{'-' if name else ''}additional-kvs",
                         f'{kv_rule_name} ( "," space ' + kv_rule_name + " )*",
                     )
-                elif first_is_optional:
-                    res = f'( "," space {kv_rule_name} )?'
                 else:
                     res = kv_rule_name
+                if first_is_optional:
+                    res = f'( "," space {res} )?'
                 if len(rest) > 0:
                     res += " " + self._add_rule(
                         f"{name}{'-' if name else ''}{k}-rest",
