@@ -92,3 +92,28 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+def test_open_orca_keeps_user_and_assistant_messages():
+    messages = [
+        llama_types.ChatCompletionRequestUserMessage(role="user", content="Hi"),
+        llama_types.ChatCompletionRequestAssistantMessage(
+            role="assistant", content="Hello!"
+        ),
+        llama_types.ChatCompletionRequestUserMessage(
+            role="user", content="How are you?"
+        ),
+    ]
+    response = llama_chat_format.format_open_orca(messages=messages)
+    sep = "<|end_of_turn|>\n"
+    assert response.prompt.startswith("You are a helpful assistant.")
+    assert response.prompt.endswith(
+        sep
+        + "User: Hi"
+        + sep
+        + "Assistant: Hello!"
+        + sep
+        + "User: How are you?"
+        + sep
+        + "Assistant: "
+    )

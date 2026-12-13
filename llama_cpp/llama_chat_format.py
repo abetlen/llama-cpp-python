@@ -1283,7 +1283,7 @@ def format_open_orca(
     # stop_token_ids=[32000, 32001],  # "<|end_of_turn|>"
     stop_str = "User"
     system_message = system_template.format(system_message=system_message)
-    _messages = _map_roles(messages, dict(zip(roles, roles)))
+    _messages = _map_roles(messages, dict(user=roles[0], assistant=roles[1]))
     _messages.append((roles[1], None))
     _prompt = _format_add_colon_space_single(system_message, _messages, sep)
     return ChatFormatterResponse(prompt=_prompt, stop=stop_str)
