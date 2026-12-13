@@ -46,6 +46,56 @@ CLI arguments and environment variables are available for all of the fields defi
 
 Additionally the server supports configuration check out the [configuration section](#configuration-and-multi-model-support) for more information and examples.
 
+### Inference request metrics
+
+Enable `--inference_metrics true` (or `INFERENCE_METRICS=true`) to emit one content-free JSON record per completion, chat completion, or embedding request through the native Uvicorn server logger.
+This is disabled by default and does not change API responses.
+Records include an operation ID, UTC start timestamp, actual selected model path (not the requested alias), HTTP status, completion/failure/cancellation status, measured total request duration in milliseconds, and backend-reported token usage when available.
+Duration includes queueing, model switching, inference, and response delivery; it is not the native model evaluation time.
+The existing `openai-processing-ms` header remains unchanged and, for streaming responses, only measures response setup.
+
+`first_content_chunk_ms` measures time from request entry to the first observed nonempty text/content chunk, excluding empty chunks and role-only deltas.
+It is chunk latency, **not token timing**, and is `null` for nonstreaming responses or when no content chunk is observed.
+Tool-only deltas do not count as text content.
+Missing usage, including streaming usage not provided by the backend, is `null`, not zero; embedding completion-token counts are likewise unknown when absent.
+Interrupted streams are recorded as cancelled, even if the HTTP response already started with status 200.
+Failure records include only the exception class, never its message.
+
+These records do not contain prompts, generated text, request bodies, headers, or credentials, and make no network calls.
+They do include local model paths; treat logs as local metadata.
+This privacy guarantee applies to the metrics records, not other existing server error or verbose logs.
+The dedicated `uvicorn.error.inference_metrics` logger inherits the normal server console at INFO level.
+To save only metrics records locally, attach a file handler to this logger through Uvicorn's logging configuration:
+
+```python
+from copy import deepcopy
+import uvicorn
+from uvicorn.config import LOGGING_CONFIG
+from llama_cpp.server.app import create_app
+from llama_cpp.server.settings import Settings
+
+config = deepcopy(LOGGING_CONFIG)
+config["formatters"]["metrics"] = {"format": "%(message)s"}
+config["handlers"]["metrics"] = {
+    "class": "logging.FileHandler",
+    "filename": "inference-metrics.jsonl",
+    "formatter": "metrics",
+    "encoding": "utf-8",
+}
+config["loggers"]["uvicorn.error.inference_metrics"] = {
+    "handlers": ["metrics"],
+    "level": "INFO",
+    "propagate": True,
+}
+app = create_app(Settings(model="local-model.gguf", inference_metrics=True))
+uvicorn.run(app, host="127.0.0.1", port=8000, log_config=config)
+```
+
+This appends metadata-only JSON lines without copying other server logs to the file.
+You can compare durations and available usage by actual model and operation in your own local log analysis.
+The server does not estimate costs or savings, and unknown costs must not be interpreted as zero.
+Native llama.cpp performance output remains the source for model evaluation timings; no second token-timing API or metrics dashboard is added.
+
 
 ## Guides
 

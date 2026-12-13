@@ -43,6 +43,7 @@ from llama_cpp.server.types import (
     DetokenizeInputResponse,
 )
 from llama_cpp.server.errors import RouteErrorHandler
+from llama_cpp.server.metrics import InferenceMetricsMiddleware
 
 
 router = APIRouter(route_class=RouteErrorHandler)
@@ -144,6 +145,8 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    if server_settings.inference_metrics:
+        app.add_middleware(InferenceMetricsMiddleware)
     app.include_router(router)
 
     assert model_settings is not None
@@ -202,10 +205,15 @@ async def get_event_publisher(
     )
     async with contextlib.asynccontextmanager(get_llama_proxy)() as llama_proxy:
         llama = prepare_request_resources(body, llama_proxy, body_model, kwargs)
+        metrics = getattr(request.state, "inference_metrics", None)
+        if metrics is not None:
+            metrics.record["model"] = str(llama.model_path)
         async with inner_send_chan:
             try:
                 iterator = await run_in_threadpool(llama_call, llama, **kwargs)
                 async for chunk in iterate_in_threadpool(iterator):
+                    if metrics is not None:
+                        metrics.observe(chunk, streaming=True)
                     await inner_send_chan.send(dict(data=json.dumps(chunk)))
                     if await request.is_disconnected():
                         raise anyio.get_cancelled_exc_class()()
@@ -214,6 +222,8 @@ async def get_event_publisher(
                         raise anyio.get_cancelled_exc_class()()
                 await inner_send_chan.send(dict(data="[DONE]"))
             except anyio.get_cancelled_exc_class() as e:
+                if metrics is not None:
+                    metrics.record["status"] = "cancelled"
                 print("disconnected")
                 with anyio.move_on_after(1, shield=True):
                     print(
@@ -344,8 +354,13 @@ async def create_completion(
     # handle regular request
     async with contextlib.asynccontextmanager(get_llama_proxy)() as llama_proxy:
         llama = prepare_request_resources(body, llama_proxy, body_model, kwargs)
+        metrics = getattr(request.state, "inference_metrics", None)
+        if metrics is not None:
+            metrics.record["model"] = str(llama.model_path)
 
         if await request.is_disconnected():
+            if metrics is not None:
+                metrics.record["status"] = "cancelled"
             print(
                 f"Disconnected from client (via refresh/close) before llm invoked {request.client}"
             )
@@ -354,7 +369,10 @@ async def create_completion(
                 detail="Client closed request",
             )
 
-        return await run_in_threadpool(llama, **kwargs)
+        result = await run_in_threadpool(llama, **kwargs)
+        if metrics is not None:
+            metrics.observe(result)
+        return result
 
 
 @router.post(
@@ -365,12 +383,20 @@ async def create_completion(
 )
 async def create_embedding(
     request: CreateEmbeddingRequest,
+    raw_request: Request,
     llama_proxy: LlamaProxy = Depends(get_llama_proxy),
 ):
-    return await run_in_threadpool(
-        llama_proxy(request.model).create_embedding,
+    llama = llama_proxy(request.model)
+    metrics = getattr(raw_request.state, "inference_metrics", None)
+    if metrics is not None:
+        metrics.record["model"] = str(llama.model_path)
+    result = await run_in_threadpool(
+        llama.create_embedding,
         **request.model_dump(exclude={"user"}),
     )
+    if metrics is not None:
+        metrics.observe(result)
+    return result
 
 
 @router.post(
@@ -513,8 +539,13 @@ async def create_chat_completion(
     # handle regular request
     async with contextlib.asynccontextmanager(get_llama_proxy)() as llama_proxy:
         llama = prepare_request_resources(body, llama_proxy, body_model, kwargs)
+        metrics = getattr(request.state, "inference_metrics", None)
+        if metrics is not None:
+            metrics.record["model"] = str(llama.model_path)
 
         if await request.is_disconnected():
+            if metrics is not None:
+                metrics.record["status"] = "cancelled"
             print(
                 f"Disconnected from client (via refresh/close) before llm invoked {request.client}"
             )
@@ -523,7 +554,10 @@ async def create_chat_completion(
                 detail="Client closed request",
             )
 
-        return await run_in_threadpool(llama.create_chat_completion, **kwargs)
+        result = await run_in_threadpool(llama.create_chat_completion, **kwargs)
+        if metrics is not None:
+            metrics.observe(result)
+        return result
 
 
 @router.get(

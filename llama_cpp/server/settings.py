@@ -228,6 +228,10 @@ class ServerSettings(BaseSettings):
         default=False,
         description="Disable EventSource pings (may be needed for some clients).",
     )
+    inference_metrics: bool = Field(
+        default=False,
+        description="Log content-free inference request metrics via the server logger.",
+    )
     root_path: str = Field(
         default="",
         description="The root path for the server. Useful when running behind a reverse proxy.",
