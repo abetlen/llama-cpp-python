@@ -15,6 +15,21 @@ def test_grammar_from_string():
     # assert grammar.grammar is not None
 
 
+def test_optional_property_before_additional_properties():
+    schema = {
+        "type": "object",
+        "properties": {"enabled": {"type": "boolean"}},
+        "additionalProperties": {"type": "integer"},
+    }
+
+    grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(schema))._grammar
+
+    # The declared field may end the object or be followed by a comma and
+    # extra fields. If it is absent the first extra field has no leading comma.
+    assert 'enabled-rest ::= ( "," space additional-kvs )?' in grammar.splitlines()
+    assert "enabled-kv enabled-rest | additional-kvs" in grammar
+
+
 def test_composed_pydantic_grammar():
     """
     from pydantic import BaseModel
