@@ -3025,6 +3025,11 @@ class Llava15ChatHandler:
                             )
 
                         # Update llama's token count
+                        # Mirror the media span in input_ids with a content-derived negative
+                        # sentinel so prefix matching / cache keys describe what is in the KV.
+                        llama.input_ids[llama.n_tokens : new_n_past.value] = -(
+                            hash(self._mtmd_cpp.mtmd_input_chunk_get_id(chunk)) & 0x7FFFFFFF
+                        ) - 1
                         llama.n_tokens = new_n_past.value
 
                 # Get prompt tokens to avoid a cache miss
@@ -3566,6 +3571,11 @@ class MTMDChatHandler:
                                 f"Failed to evaluate chunk: error code {result}"
                             )
 
+                        # Mirror the media span in input_ids with a content-derived negative
+                        # sentinel so prefix matching / cache keys describe what is in the KV.
+                        llama.input_ids[llama.n_tokens : new_n_past.value] = -(
+                            hash(self._mtmd_cpp.mtmd_input_chunk_get_id(chunk)) & 0x7FFFFFFF
+                        ) - 1
                         llama.n_tokens = new_n_past.value
 
                 prompt = llama.input_ids[: llama.n_tokens].tolist()
