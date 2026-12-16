@@ -92,3 +92,71 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+class _PromptRecordingLlama:
+    verbose = False
+
+    def __init__(self):
+        self.prompts = []
+
+    def create_completion(self, prompt, **kwargs):
+        self.prompts.append(prompt)
+        return {
+            "id": "cmpl-test",
+            "object": "text_completion",
+            "created": 0,
+            "model": "test",
+            "choices": [
+                {"text": "{}", "index": 0, "logprobs": None, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+
+
+def test_chatml_function_calling_prompt_keeps_tool_results_and_raw_text():
+    llama = _PromptRecordingLlama()
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "get_weather",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"city": {"type": "string"}},
+                },
+            },
+        }
+    ]
+    messages = [
+        {"role": "system", "content": "You are helpful."},
+        {"role": "user", "content": 'Is 3 < 5 && "x" > \'y\'?'},
+        {
+            "role": "assistant",
+            "content": None,
+            "tool_calls": [
+                {
+                    "id": "call_1",
+                    "type": "function",
+                    "function": {
+                        "name": "get_weather",
+                        "arguments": '{"city": "Najaf"}',
+                    },
+                }
+            ],
+        },
+        {"role": "tool", "tool_call_id": "call_1", "content": "47C & sunny"},
+    ]
+
+    llama_chat_format.chatml_function_calling(
+        llama=llama,
+        messages=messages,
+        tools=tools,
+        tool_choice={"type": "function", "function": {"name": "get_weather"}},
+    )
+
+    prompt = llama.prompts[0]
+    assert 'Is 3 < 5 && "x" > \'y\'?<|im_end|>' in prompt
+    assert 'functions.get_weather:\n{"city": "Najaf"}<|im_end|>' in prompt
+    assert "<|im_start|>tool\n47C & sunny<|im_end|>\n" in prompt
+    assert "&#34;" not in prompt and "&lt;" not in prompt and "&amp;" not in prompt

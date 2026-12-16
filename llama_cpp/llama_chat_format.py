@@ -4210,11 +4210,18 @@ def chatml_function_calling(
         "<|im_end|>\n"
         "{% endif %}"
         "{% endif %}"
+        # Tool (or legacy function) result message
+        "{% if message.role == 'tool' or message.role == 'function' %}"
+        "{{ message.content }}"
+        "<|im_end|>\n"
+        "{% endif %}"
         "{% endfor %}"
         "{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}"
     )
+    # The template renders a plain-text prompt, not HTML: autoescaping would
+    # turn quotes, "<", ">" and "&" in messages and tool arguments into entities.
     template_renderer = ImmutableSandboxedEnvironment(
-        autoescape=jinja2.select_autoescape(["html", "xml"]),
+        autoescape=False,
         undefined=jinja2.StrictUndefined,
     ).from_string(function_calling_template)
 
