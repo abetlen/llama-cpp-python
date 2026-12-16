@@ -1,6 +1,7 @@
 """Python implementation of llama grammar parser directly translated from C++ source file in vendor/llama.cpp/common/grammar-parser.cpp."""
 
 # flake8: noqa
+import math
 from pathlib import Path
 
 from itertools import groupby
@@ -305,6 +306,193 @@ def _build_repetition(
             result += f"{item_operator}*"
 
     return result
+
+
+_MIN_INT64 = -(2**63)
+_MAX_INT64 = 2**63 - 1
+_MAX_INT32 = 2**31 - 1
+
+
+def _get_int_bound(schema, key, round_up):
+    """Read an integer bound, rounding fractional bounds inwards.
+
+    Mirrors ``get_bound`` from llama.cpp's ``json-schema.cpp``.
+    """
+    value = schema[key]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{key} must be a number")
+    if isinstance(value, int):
+        return value
+    return math.ceil(value) if round_up else math.floor(value)
+
+
+def _build_min_max_int(
+    min_value: int,
+    max_value: int,
+    decimals_left: int = 16,
+    top_level: bool = True,
+) -> str:
+    """Build a GBNF rule accepting the integers in ``[min_value, max_value]``.
+
+    Port of ``build_min_max_int`` from llama.cpp's ``json-schema-to-grammar.cpp``.
+    """
+    out: List[str] = []
+
+    def digit_range(from_digit: str, to_digit: str) -> None:
+        out.append("[")
+        if from_digit == to_digit:
+            out.append(from_digit)
+        else:
+            out.append(f"{from_digit}-{to_digit}")
+        out.append("]")
+
+    def more_digits(min_digits: int, max_digits: int) -> None:
+        out.append("[0-9]")
+        if min_digits == max_digits and min_digits == 1:
+            return
+        out.append("{")
+        out.append(str(min_digits))
+        if max_digits != min_digits:
+            out.append(",")
+            if max_digits != _MAX_INT32:
+                out.append(str(max_digits))
+        out.append("}")
+
+    def uniform_range(from_str: str, to_str: str) -> None:
+        i = 0
+        while i < len(from_str) and i < len(to_str) and from_str[i] == to_str[i]:
+            i += 1
+        if i > 0:
+            out.append(f'"{from_str[:i]}"')
+        if i < len(from_str) and i < len(to_str):
+            if i > 0:
+                out.append(" ")
+            sub_len = len(from_str) - i - 1
+            if sub_len > 0:
+                from_sub = from_str[i + 1 :]
+                to_sub = to_str[i + 1 :]
+                sub_zeros = "0" * sub_len
+                sub_nines = "9" * sub_len
+                to_reached = False
+                out.append("(")
+                if from_sub == sub_zeros:
+                    digit_range(from_str[i], chr(ord(to_str[i]) - 1))
+                    out.append(" ")
+                    more_digits(sub_len, sub_len)
+                else:
+                    out.append(f"[{from_str[i]}] ")
+                    out.append("(")
+                    uniform_range(from_sub, sub_nines)
+                    out.append(")")
+                    if ord(from_str[i]) < ord(to_str[i]) - 1:
+                        out.append(" | ")
+                        if to_sub == sub_nines:
+                            digit_range(chr(ord(from_str[i]) + 1), to_str[i])
+                            to_reached = True
+                        else:
+                            digit_range(
+                                chr(ord(from_str[i]) + 1), chr(ord(to_str[i]) - 1)
+                            )
+                        out.append(" ")
+                        more_digits(sub_len, sub_len)
+                if not to_reached:
+                    out.append(" | ")
+                    digit_range(to_str[i], to_str[i])
+                    out.append(" ")
+                    uniform_range(sub_zeros, to_sub)
+                out.append(")")
+            else:
+                out.append(f"[{from_str[i]}-{to_str[i]}]")
+
+    has_min = min_value != _MIN_INT64
+    has_max = max_value != _MAX_INT64
+
+    if has_min and has_max:
+        if min_value < 0 and max_value < 0:
+            out.append('"-" (')
+            out.append(_build_min_max_int(-max_value, -min_value, decimals_left, True))
+            out.append(")")
+            return "".join(out)
+
+        if min_value < 0:
+            out.append('"-" (')
+            out.append(_build_min_max_int(0, -min_value, decimals_left, True))
+            out.append(") | ")
+            min_value = 0
+
+        min_s = str(min_value)
+        max_s = str(max_value)
+        min_digits = len(min_s)
+        max_digits = len(max_s)
+
+        for digits in range(min_digits, max_digits):
+            uniform_range(min_s, "9" * digits)
+            min_s = "1" + "0" * digits
+            out.append(" | ")
+        uniform_range(min_s, max_s)
+        return "".join(out)
+
+    less_decimals = max(decimals_left - 1, 1)
+
+    if has_min:
+        if min_value < 0:
+            out.append('"-" (')
+            out.append(_build_min_max_int(_MIN_INT64, -min_value, decimals_left, False))
+            out.append(") | [0] | [1-9] ")
+            more_digits(0, decimals_left - 1)
+        elif min_value == 0:
+            if top_level:
+                out.append("[0] | [1-9] ")
+                more_digits(0, less_decimals)
+            else:
+                more_digits(1, decimals_left)
+        elif min_value <= 9:
+            c = chr(ord("0") + min_value)
+            range_start = "1" if top_level else "0"
+            if c > range_start:
+                digit_range(range_start, chr(ord(c) - 1))
+                out.append(" ")
+                more_digits(1, less_decimals)
+                out.append(" | ")
+            digit_range(c, "9")
+            out.append(" ")
+            more_digits(0, less_decimals)
+        else:
+            min_s = str(min_value)
+            length = len(min_s)
+            c = min_s[0]
+            if c > "1":
+                digit_range("1" if top_level else "0", chr(ord(c) - 1))
+                out.append(" ")
+                more_digits(length, less_decimals)
+                out.append(" | ")
+            digit_range(c, c)
+            out.append(" (")
+            out.append(
+                _build_min_max_int(int(min_s[1:]), _MAX_INT64, less_decimals, False)
+            )
+            out.append(")")
+            if c < "9":
+                out.append(" | ")
+                digit_range(chr(ord(c) + 1), "9")
+                out.append(" ")
+                more_digits(length - 1, less_decimals)
+        return "".join(out)
+
+    if has_max:
+        if max_value >= 0:
+            if top_level:
+                out.append('"-" [1-9] ')
+                more_digits(0, less_decimals)
+                out.append(" | ")
+            out.append(_build_min_max_int(0, max_value, decimals_left, True))
+        else:
+            out.append('"-" (')
+            out.append(_build_min_max_int(-max_value, _MAX_INT64, decimals_left, False))
+            out.append(")")
+        return "".join(out)
+
+    raise RuntimeError("At least one of min_value or max_value must be set")
 
 
 class BuiltinRule:
@@ -828,6 +1016,38 @@ class SchemaConverter:
                 r'"\"" '
                 + _build_repetition(char_rule, min_len, max_len)
                 + r' "\"" space',
+            )
+
+        elif schema_type == "integer" and any(
+            key in schema
+            for key in (
+                "minimum",
+                "maximum",
+                "exclusiveMinimum",
+                "exclusiveMaximum",
+            )
+        ):
+            if "minimum" in schema:
+                minimum = _get_int_bound(schema, "minimum", round_up=True)
+            elif "exclusiveMinimum" in schema:
+                minimum = _get_int_bound(schema, "exclusiveMinimum", round_up=False) + 1
+            else:
+                minimum = _MIN_INT64
+
+            if "maximum" in schema:
+                maximum = _get_int_bound(schema, "maximum", round_up=False)
+            elif "exclusiveMaximum" in schema:
+                maximum = _get_int_bound(schema, "exclusiveMaximum", round_up=True) - 1
+            else:
+                maximum = _MAX_INT64
+
+            if minimum == _MIN_INT64 and maximum == _MAX_INT64:
+                return self._add_primitive(
+                    "root" if rule_name == "root" else schema_type,
+                    PRIMITIVE_RULES[schema_type],
+                )
+            return self._add_rule(
+                rule_name, "(" + _build_min_max_int(minimum, maximum) + ") space"
             )
 
         elif (schema_type == "object") or (len(schema) == 0):
