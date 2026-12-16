@@ -95,11 +95,21 @@ class LlamaHFTokenizer(BaseLlamaTokenizer):
         if prev_tokens is not None:
             text = self.hf_tokenizer.decode(
                 prev_tokens + tokens, skip_special_tokens=skip_special_tokens
-            ).encode("utf-8", errors="ignore")
+            )
             prev_text = self.hf_tokenizer.decode(
                 prev_tokens, skip_special_tokens=skip_special_tokens
-            ).encode("utf-8", errors="ignore")
-            return text[len(prev_text) :]
+            )
+            # A character whose UTF-8 bytes are split across tokens decodes to
+            # U+FFFD until its last token arrives. Leave that incomplete tail
+            # out of both texts, so the character is returned whole by the call
+            # that completes it instead of as U+FFFD plus stray bytes.
+            text = text.rstrip("\ufffd")
+            prev_text = prev_text.rstrip("\ufffd")
+            if text.startswith(prev_text):
+                return text[len(prev_text) :].encode("utf-8")
+            return text.encode("utf-8", errors="ignore")[
+                len(prev_text.encode("utf-8", errors="ignore")) :
+            ]
         else:
             return self.hf_tokenizer.decode(
                 tokens, skip_special_tokens=skip_special_tokens
