@@ -94,8 +94,10 @@ class LlamaRAMCache(BaseLlamaCache):
         if key in self.cache_state:
             del self.cache_state[key]
         self.cache_state[key] = value
-        while self.cache_size > self.capacity_bytes and len(self.cache_state) > 0:
-            self.cache_state.popitem(last=False)
+        cache_size = self.cache_size
+        while cache_size > self.capacity_bytes and len(self.cache_state) > 0:
+            _, state = self.cache_state.popitem(last=False)
+            cache_size -= state.llama_state_size
 
 
 # Alias for backwards compatibility
