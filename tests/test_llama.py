@@ -662,3 +662,35 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+def test_logit_bias_rejects_out_of_vocab_token_ids(llama_cpp_transformer_model_path):
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path,
+        n_ctx=32,
+        n_batch=32,
+        n_ubatch=32,
+        logits_all=False,
+        verbose=False,
+    )
+    n_vocab = model.n_vocab()
+
+    for token_id in (n_vocab, -1):
+        with pytest.raises(ValueError, match="logit_bias token id"):
+            model.create_completion(
+                "Once upon a time",
+                max_tokens=1,
+                temperature=0.0,
+                logit_bias={str(token_id): 100.0},
+            )
+
+    target = model.tokenize(b" dragon", add_bos=False)[0]
+    output = model.create_completion(
+        "Once upon a time",
+        max_tokens=1,
+        temperature=0.0,
+        logit_bias={str(target): 100.0},
+    )
+    assert output["choices"][0]["text"] == model.detokenize([target]).decode()
+
+    model.close()
