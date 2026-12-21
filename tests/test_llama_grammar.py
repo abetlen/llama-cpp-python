@@ -76,3 +76,30 @@ def test_grammar_anyof():
     grammar = llama_cpp.LlamaGrammar.from_json_schema(json.dumps(sch))
 
     # assert grammar.grammar is not None
+
+
+def test_grammar_escapes_backslashes_in_literals():
+    # https://github.com/abetlen/llama-cpp-python/issues/2469
+    # _format_literal used to leave backslashes bare, so a value that
+    # json.dumps had already escaped produced a literal llama.cpp rejects.
+    from llama_cpp import llama_grammar
+
+    # enum value containing a double quote
+    gbnf = llama_grammar.json_schema_to_gbnf(json.dumps({"enum": ['a"b']}))
+    assert gbnf.splitlines()[0] == r'root ::= "\"a\\\"b\""'
+
+    # const containing a backslash and a quote
+    gbnf = llama_grammar.json_schema_to_gbnf(json.dumps({"const": 'q"\\'}))
+    assert gbnf.splitlines()[0] == r'root ::= "\"q\\\"\\\\\""'
+
+    # property name containing a double quote
+    gbnf = llama_grammar.json_schema_to_gbnf(
+        json.dumps({"type": "object", "properties": {'a"b': {"type": "string"}}})
+    )
+    assert r'a-b-kv ::= "\"a\\\"b\"" space ":" space string' in gbnf
+
+    # plain and control-character values keep their existing escaping
+    gbnf = llama_grammar.json_schema_to_gbnf(json.dumps({"enum": ["ab"]}))
+    assert gbnf.splitlines()[0] == r'root ::= "\"ab\""'
+    gbnf = llama_grammar.json_schema_to_gbnf(json.dumps({"enum": ["a\r\nb"]}))
+    assert gbnf.splitlines()[0] == r'root ::= "\"a\\r\\nb\""'
