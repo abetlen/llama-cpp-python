@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - feat: update llama.cpp to ggml-org/llama.cpp@56354d960
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds
+- fix: respect CPU affinity and cgroup CPU quota for default thread counts by @manunicholasjacob in #2385
 
 ## [0.3.38]
 
