@@ -1849,7 +1849,7 @@ class Llama:
             max_tokens: The maximum number of tokens to generate. If max_tokens <= 0 or None, the maximum number of tokens to generate is unlimited and depends on n_ctx.
             temperature: The temperature to use for sampling.
             top_p: The top-p value to use for nucleus sampling. Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
-            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://arxiv.org/abs/2506.13681, found that min-p did not outperform baseline samplers such as top-p in quality or diversity.
+            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://openreview.net/forum?id=rCupWGkP6W, found that min-p did not outperform baseline samplers such as top-p in quality, nor in diversity, nor in the tradeoff between quality and diversity.
             typical_p: The typical-p value to use for sampling. Locally Typical Sampling implementation described in the paper https://arxiv.org/abs/2202.00666.
             logprobs: The number of logprobs to return. If None, no logprobs are returned.
             echo: Whether to echo the prompt.
@@ -1946,7 +1946,7 @@ class Llama:
             max_tokens: The maximum number of tokens to generate. If max_tokens <= 0 or None, the maximum number of tokens to generate is unlimited and depends on n_ctx.
             temperature: The temperature to use for sampling.
             top_p: The top-p value to use for nucleus sampling. Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
-            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://arxiv.org/abs/2506.13681, found that min-p did not outperform baseline samplers such as top-p in quality or diversity.
+            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://openreview.net/forum?id=rCupWGkP6W, found that min-p did not outperform baseline samplers such as top-p in quality, nor in diversity, nor in the tradeoff between quality and diversity.
             typical_p: The typical-p value to use for sampling. Locally Typical Sampling implementation described in the paper https://arxiv.org/abs/2202.00666.
             logprobs: The number of logprobs to return. If None, no logprobs are returned.
             echo: Whether to echo the prompt.
@@ -2046,7 +2046,7 @@ class Llama:
             temperature: The temperature to use for sampling.
             top_p: The top-p value to use for nucleus sampling. Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
             top_k: The top-k value to use for sampling. Top-K sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
-            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://arxiv.org/abs/2506.13681, found that min-p did not outperform baseline samplers such as top-p in quality or diversity.
+            min_p: The min-p value to use for minimum p sampling. Minimum P sampling as described in https://github.com/ggerganov/llama.cpp/pull/3841 and the paper https://arxiv.org/abs/2407.01082. A re-analysis, https://openreview.net/forum?id=rCupWGkP6W, found that min-p did not outperform baseline samplers such as top-p in quality, nor in diversity, nor in the tradeoff between quality and diversity.
             typical_p: The typical-p value to use for sampling. Locally Typical Sampling implementation described in the paper https://arxiv.org/abs/2202.00666.
             stream: Whether to stream the results.
             stop: A list of strings to stop generation when encountered.
