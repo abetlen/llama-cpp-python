@@ -92,3 +92,54 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+class _ScriptedLlama:
+    verbose = False
+
+    def __init__(self, texts):
+        self.texts = list(texts)
+
+    def create_completion(self, prompt, **kwargs):
+        return {
+            "id": "cmpl-test",
+            "object": "text_completion",
+            "created": 0,
+            "model": "test",
+            "choices": [
+                {
+                    "text": self.texts.pop(0),
+                    "index": 0,
+                    "logprobs": None,
+                    "finish_reason": "stop",
+                }
+            ],
+            "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+        }
+
+
+def test_chatml_function_calling_tool_name_containing_message():
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "send_message",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"body": {"type": "string"}},
+                },
+            },
+        }
+    ]
+    llama = _ScriptedLlama(["functions.send_message", '{"body": "hi"}', "<|im_end|>"])
+
+    response = llama_chat_format.chatml_function_calling(
+        llama=llama,
+        messages=[ChatCompletionRequestUserMessage(role="user", content="Say hi")],
+        tools=tools,
+        tool_choice="auto",
+    )
+
+    tool_calls = response["choices"][0]["message"]["tool_calls"]
+    assert [call["function"]["name"] for call in tool_calls] == ["send_message"]
+    assert tool_calls[0]["function"]["arguments"] == '{"body": "hi"}'
