@@ -4390,7 +4390,9 @@ def chatml_function_calling(
     )
     completion: llama_types.CreateCompletionResponse = completion_or_chunks  # type: ignore
     text = completion["choices"][0]["text"]
-    if "message" in text:
+    # The grammar only allows "message:" or "functions.<name>:" here, so match on
+    # the prefix - a tool named e.g. send_message also contains "message".
+    if not text.startswith("functions."):
         return _convert_completion_to_chat(
             llama.create_completion(
                 prompt=prompt + "message:\n",
