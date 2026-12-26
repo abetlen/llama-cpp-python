@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+from pathlib import Path
 
 from typing import Dict, Optional, Union, List
 
@@ -337,7 +339,21 @@ class LlamaProxy:
             if settings.cache_type == "disk":
                 if settings.verbose:
                     print(f"Using disk cache with size {settings.cache_size}")
-                cache = llama_cpp.LlamaDiskCache(capacity_bytes=settings.cache_size)
+                # Disk cache lookups match token prefixes, even across model switches.
+                path = Path(_model.model_path).resolve()
+                cache_key = (
+                    str(path),
+                    path.stat().st_mtime_ns,
+                    settings.model_dump(
+                        include=set(ModelSettings.model_fields),
+                        exclude={"cache_size", "chat_template_kwargs", "verbose"},
+                    ),
+                )
+                cache_id = hashlib.sha256(json.dumps(cache_key).encode()).hexdigest()
+                cache = llama_cpp.LlamaDiskCache(
+                    namespace=cache_id,
+                    capacity_bytes=settings.cache_size,
+                )
             else:
                 if settings.verbose:
                     print(f"Using ram cache with size {settings.cache_size}")
