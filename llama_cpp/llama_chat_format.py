@@ -463,7 +463,11 @@ def _convert_completion_to_chat_function(
                     "logprobs": _convert_text_completion_logprobs_to_chat(
                         completion["choices"][0]["logprobs"]
                     ),
-                    "finish_reason": "tool_calls",
+                    "finish_reason": (
+                        "length"
+                        if completion["choices"][0]["finish_reason"] == "length"
+                        else "tool_calls"
+                    ),
                 }
             ],
             "usage": completion["usage"],
@@ -483,7 +487,10 @@ def _convert_completion_to_chat_function(
             created = None
             model = None
             tool_id = None
+            finish_reason: Literal["length", "tool_calls"] = "tool_calls"
             for chunk in chunks:
+                if chunk["choices"][0]["finish_reason"] == "length":
+                    finish_reason = "length"
                 if first:
                     id_ = "chat" + chunk["id"]
                     created = chunk["created"]
@@ -591,7 +598,7 @@ def _convert_completion_to_chat_function(
                     "choices": [
                         {
                             "index": 0,
-                            "finish_reason": "tool_calls",
+                            "finish_reason": finish_reason,
                             "logprobs": None,
                             "delta": {
                                 "role": None,

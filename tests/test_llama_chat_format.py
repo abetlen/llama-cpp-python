@@ -1,6 +1,7 @@
 import json
 
 import jinja2
+import pytest
 
 from llama_cpp import (
     ChatCompletionRequestUserMessage,
@@ -92,3 +93,45 @@ def test_hf_tokenizer_config_str_to_chat_formatter():
     )
 
     assert chat_formatter_respoonse.prompt == ("<s>[INST] Hello, world! [/INST]</s>")
+
+
+@pytest.mark.parametrize(
+    ("arguments", "reason", "expected"),
+    [('{"city":', "length", "length"), ('{"city":"Paris"}', "stop", "tool_calls")],
+)
+@pytest.mark.parametrize("stream", [False, True])
+def test_tool_call_finish_reason(arguments, reason, expected, stream):
+    def completion(text, finish_reason):
+        return {
+            "id": "cmpl-1",
+            "object": "text_completion",
+            "created": 1,
+            "model": "test",
+            "choices": [
+                {
+                    "index": 0,
+                    "text": text,
+                    "logprobs": None,
+                    "finish_reason": finish_reason,
+                }
+            ],
+        }
+
+    if stream:
+        chunks = iter([completion(arguments, None), completion("", reason)])
+        response = llama_chat_format._convert_completion_to_chat_function(
+            "weather", chunks, stream=True
+        )
+        choices = [chunk["choices"][0] for chunk in response]
+        assert all(choice["finish_reason"] is None for choice in choices[:-1])
+        assert choices[-1]["finish_reason"] == expected
+        assert (
+            choices[1]["delta"]["tool_calls"][0]["function"]["arguments"] == arguments
+        )
+    else:
+        response = llama_chat_format._convert_completion_to_chat_function(
+            "weather", {**completion(arguments, reason), "usage": {}}, stream=False
+        )
+        choice = response["choices"][0]
+        assert choice["finish_reason"] == expected
+        assert choice["message"]["tool_calls"][0]["function"]["arguments"] == arguments
