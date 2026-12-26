@@ -13,6 +13,7 @@ from fastapi import (
     Response,
     HTTPException,
 )
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
@@ -174,9 +175,8 @@ class RouteErrorHandler(APIRoute):
                 elapsed_time_ms = int((time.perf_counter() - start_sec) * 1000)
                 response.headers["openai-processing-ms"] = f"{elapsed_time_ms}"
                 return response
-            except HTTPException as unauthorized:
-                # api key check failed
-                raise unauthorized
+            except (HTTPException, RequestValidationError):
+                raise
             except Exception as exc:
                 json_body = await request.json()
                 try:
