@@ -1492,20 +1492,16 @@ class Llama:
                         )
                         token_offset = len(prompt_tokens) + returned_tokens
                         logits = self._scores[token_offset - 1, :]
-                        current_logprobs = Llama.logits_to_logprobs(logits).tolist()
-                        sorted_logprobs = list(
-                            sorted(
-                                zip(current_logprobs, range(len(current_logprobs))),
-                                reverse=True,
-                            )
-                        )
+                        current_logprobs = Llama.logits_to_logprobs(logits)
                         top_logprob = {
                             self.detokenize([i]).decode(
                                 "utf-8", errors="ignore"
-                            ): logprob
-                            for logprob, i in sorted_logprobs[:logprobs]
+                            ): float(current_logprobs[i])
+                            for i in self._top_logprob_ids(current_logprobs, logprobs)
                         }
-                        top_logprob.update({token_str: current_logprobs[int(token)]})
+                        top_logprob.update(
+                            {token_str: float(current_logprobs[int(token)])}
+                        )
                         logprobs_or_none = {
                             "tokens": [
                                 self.detokenize(
@@ -1515,7 +1511,7 @@ class Llama:
                                 ).decode("utf-8", errors="ignore")
                             ],
                             "text_offset": [text_offset],
-                            "token_logprobs": [current_logprobs[int(token)]],
+                            "token_logprobs": [float(current_logprobs[int(token)])],
                             "top_logprobs": [top_logprob],
                         }
                         returned_tokens += 1
@@ -1631,24 +1627,20 @@ class Llama:
                     )
                     token_offset = len(prompt_tokens) + returned_tokens - 1
                     logits = self._scores[token_offset, :]
-                    current_logprobs = Llama.logits_to_logprobs(logits).tolist()
-                    sorted_logprobs = list(
-                        sorted(
-                            zip(current_logprobs, range(len(current_logprobs))),
-                            reverse=True,
-                        )
-                    )
+                    current_logprobs = Llama.logits_to_logprobs(logits)
                     top_logprob = {
-                        self.detokenize([i]).decode("utf-8", errors="ignore"): logprob
-                        for logprob, i in sorted_logprobs[:logprobs]
+                        self.detokenize([i]).decode("utf-8", errors="ignore"): float(
+                            current_logprobs[i]
+                        )
+                        for i in self._top_logprob_ids(current_logprobs, logprobs)
                     }
-                    top_logprob.update({token_str: current_logprobs[int(token)]})
+                    top_logprob.update({token_str: float(current_logprobs[int(token)])})
                     logprobs_or_none = {
                         "tokens": [
                             self.detokenize([token]).decode("utf-8", errors="ignore")
                         ],
                         "text_offset": [text_offset],
-                        "token_logprobs": [current_logprobs[int(token)]],
+                        "token_logprobs": [float(current_logprobs[int(token)])],
                         "top_logprobs": [top_logprob],
                     }
 
@@ -1766,17 +1758,12 @@ class Llama:
                     )
                 )
                 tokens.append(token_str)
-                sorted_logprobs = list(
-                    sorted(
-                        zip(logprobs_token, range(len(logprobs_token))), reverse=True
-                    )
-                )
                 token_logprobs.append(logprobs_token[int(token)])
                 top_logprob: Optional[Dict[str, float]] = {
                     self.detokenize([i], prev_tokens=all_tokens[:idx]).decode(
                         "utf-8", errors="ignore"
-                    ): logprob
-                    for logprob, i in sorted_logprobs[:logprobs]
+                    ): logprobs_token[i]
+                    for i in self._top_logprob_ids(logprobs_token, logprobs)
                 }
                 top_logprob.update({token_str: logprobs_token[int(token)]})
                 top_logprobs.append(top_logprob)
@@ -2299,6 +2286,26 @@ class Llama:
 
     def __del__(self) -> None:
         self.close()
+
+    @staticmethod
+    def _top_logprob_ids(scores: npt.NDArray[np.single], k: int) -> List[int]:
+        """Match reverse (logprob, token id) ordering without sorting the vocabulary."""
+        if k == 0:
+            return []
+        if not 0 < k < len(scores) or np.isnan(scores).any():
+            return [
+                i
+                for _, i in sorted(
+                    zip(scores.tolist(), range(len(scores))), reverse=True
+                )[:k]
+            ]
+
+        cutoff = np.partition(scores, -k)[-k]
+        above = np.flatnonzero(scores > cutoff)
+        # At the cutoff, prefer larger token IDs even when many logits are masked.
+        tied = np.flatnonzero(scores == cutoff)[-(k - len(above)) :]
+        order = np.argsort(scores[above], kind="stable")
+        return above[order[::-1]].tolist() + tied[::-1].tolist()
 
     @staticmethod
     def logits_to_logprobs(
