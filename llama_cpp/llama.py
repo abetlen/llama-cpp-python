@@ -2224,7 +2224,7 @@ class Llama:
         n_bytes = llama_cpp.llama_state_get_data(self._ctx.ctx, llama_state, state_size)
         if self.verbose:
             print(f"Llama.save_state: copied llama state: {n_bytes}", file=sys.stderr)
-        if int(n_bytes) > int(state_size):
+        if not n_bytes or int(n_bytes) > int(state_size):
             raise RuntimeError("Failed to copy llama state data")
         llama_state_compact = (ctypes.c_uint8 * int(n_bytes))()
         llama_cpp.ctypes.memmove(llama_state_compact, llama_state, int(n_bytes))
@@ -2243,14 +2243,9 @@ class Llama:
         )
 
     def load_state(self, state: LlamaState) -> None:
-        # Only filling in up to `n_tokens` and then zero-ing out the rest
-        self.scores[: state.n_tokens, :] = state.scores.copy()
-        rest = self.scores[state.n_tokens :, :]
-        rest[rest > 0] = 0.0
-        self.input_ids = state.input_ids.copy()
-        self.n_tokens = state.n_tokens
-        self._requires_eval = True
-        self._seed = state.seed
+        # A zero-byte snapshot would also match the native failure return value.
+        if not state.llama_state_size:
+            raise RuntimeError("Failed to set llama state data")
         state_size = state.llama_state_size
         LLamaStateArrayType = ctypes.c_uint8 * state_size
         llama_state = LLamaStateArrayType.from_buffer_copy(state.llama_state)
@@ -2259,7 +2254,20 @@ class Llama:
             llama_cpp.llama_state_set_data(self._ctx.ctx, llama_state, state_size)
             != state_size
         ):
+            # Native restore may have partially overwritten the cached prefix.
+            self.reset()
             raise RuntimeError("Failed to set llama state data")
+
+        # Do not reuse a prefix until its Python buffers are restored too.
+        self.n_tokens = 0
+        self._requires_eval = True
+        # Only filling in up to `n_tokens` and then zero-ing out the rest
+        self.scores[: state.n_tokens, :] = state.scores.copy()
+        rest = self.scores[state.n_tokens :, :]
+        rest[rest > 0] = 0.0
+        self.input_ids = state.input_ids.copy()
+        self.n_tokens = state.n_tokens
+        self._seed = state.seed
 
     def n_ctx(self) -> int:
         """Return the context window size."""
