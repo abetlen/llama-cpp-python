@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- perf: decode new completion pieces incrementally with the native tokenizer by @qi7777777777777-cyber in #2517
 - feat: update llama.cpp to ggml-org/llama.cpp@56354d960
 - fix: load cached pretrained models in offline mode by @emme1t in #2396
 - fix(ci): install matching NVML headers for CUDA wheel builds
