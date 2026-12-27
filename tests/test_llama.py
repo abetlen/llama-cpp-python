@@ -662,3 +662,19 @@ def test_real_llama_embeddings(llama_cpp_embedding_model_path):
     repeated_embeddings = model.embed(list(reversed(prompts)))
     assert len(repeated_embeddings) == len(prompts)
     assert all(len(repeated) == len(embedding) for repeated in repeated_embeddings)
+
+
+@pytest.mark.parametrize("k", [-1, 0, 1, 3, 5, 7, 10])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [-2, -1, -1, -2, -2, -3, -4],
+        [-np.inf, -1, -np.inf, -np.inf, -np.inf, -np.inf, -np.inf],
+        [0, 0, 0, 0, 0, 0, 0],
+        [-1, np.nan, 0, -1, -3, -4, -2],
+    ],
+)
+def test_top_logprob_ids_match_reverse_tuple_sort(values, k):
+    scores = np.array(values, dtype=np.single)
+    ranked = sorted(zip(scores.tolist(), range(len(scores))), reverse=True)
+    assert llama_cpp.Llama._top_logprob_ids(scores, k) == [i for _, i in ranked[:k]]
