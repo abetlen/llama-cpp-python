@@ -57,6 +57,35 @@ def test_llama_cpp_tokenization():
     assert text == llama.detokenize(tokens)
 
 
+def test_save_state_rejects_failed_native_copy(monkeypatch):
+    model = llama_cpp.Llama(model_path=MODEL, vocab_only=True, verbose=False)
+    try:
+        # Make the native writer run out of space even for the model header.
+        monkeypatch.setattr(llama_cpp.llama_cpp, "llama_state_get_size", lambda ctx: 1)
+        with pytest.raises(RuntimeError, match="Failed to copy llama state data"):
+            model.save_state()
+    finally:
+        model.close()
+
+
+def test_load_state_rejects_empty_snapshot_before_changing_seed():
+    model = llama_cpp.Llama(model_path=MODEL, vocab_only=True, seed=42, verbose=False)
+    try:
+        snapshot = model.save_state()
+        model.set_seed(12)
+        model.load_state(snapshot)
+        assert model.save_state().seed == 42
+
+        model.set_seed(17)
+        snapshot.llama_state = b""
+        snapshot.llama_state_size = 0
+        with pytest.raises(RuntimeError, match="Failed to set llama state data"):
+            model.load_state(snapshot)
+        assert model.save_state().seed == 17
+    finally:
+        model.close()
+
+
 @pytest.fixture
 def llama_cpp_model_path():
     repo_id = "lmstudio-community/Qwen3.5-0.8B-GGUF"
@@ -380,6 +409,33 @@ def _generate_test_tokens(model, tokens, max_tokens=3):
             max_tokens,
         )
     )
+
+
+def test_failed_restore_invalidates_cached_prefix(llama_cpp_transformer_model_path):
+    model = _create_test_model(llama_cpp_transformer_model_path)
+    try:
+        tokens = model.tokenize(b"Once upon a time")
+        model.set_seed(42)
+        model.eval(tokens)
+        snapshot = model.save_state()
+        expected = _generate_test_tokens(model, tokens)
+
+        model.reset()
+        other = model.tokenize(b"A different story")
+        model.eval(other)
+        model.set_seed(17)
+        # Truncate the native model header, leaving Python metadata intact.
+        snapshot.llama_state = snapshot.llama_state[:1]
+        snapshot.llama_state_size = 1
+        with pytest.raises(RuntimeError, match="Failed to set llama state data"):
+            model.load_state(snapshot)
+
+        assert model.n_tokens == 0
+        assert model.input_ids[: len(other)].tolist() == other
+        assert model.save_state().seed == 17
+        assert _generate_test_tokens(model, tokens) == expected
+    finally:
+        model.close()
 
 
 MODEL_CACHE_CASES = (
