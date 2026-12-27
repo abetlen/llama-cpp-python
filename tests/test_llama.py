@@ -57,6 +57,41 @@ def test_llama_cpp_tokenization():
     assert text == llama.detokenize(tokens)
 
 
+@pytest.mark.parametrize("stream", [False, True])
+def test_completion_incremental_detokenization(monkeypatch, stream):
+    model = llama_cpp.Llama(model_path=MODEL, vocab_only=True, verbose=False)
+    tokens = model.tokenize("Hello 世界 stop here".encode(), add_bos=False)
+    expected = model.detokenize(tokens).decode().split("stop here")[0]
+    monkeypatch.setattr(model, "generate", lambda *a, **kw: iter(tokens))
+    lengths = []
+    decode = model._model.detokenize
+
+    def record(tokens, special=False):
+        lengths.append(len(tokens))
+        return decode(tokens, special=special)
+
+    monkeypatch.setattr(model._model, "detokenize", record)
+    result = model("prompt", stream=stream, stop=["stop here"], max_tokens=64)
+    choices = [chunk["choices"][0] for chunk in result] if stream else result["choices"]
+    assert "".join(c["text"] for c in choices) == expected
+    assert choices[-1]["finish_reason"] == "stop"
+    if not stream:
+        assert sum(lengths) == len(tokens)
+
+
+def test_completion_context_dependent_tokenizer(monkeypatch):
+    model = llama_cpp.Llama(model_path=MODEL, vocab_only=True, verbose=False)
+
+    class RevisingTokenizer(llama_cpp.LlamaTokenizer):
+        def detokenize(self, tokens, prev_tokens=None, special=False):
+            return b"revised!" if len(tokens) == 2 and prev_tokens else b"first"
+
+    model.tokenizer_ = RevisingTokenizer(model)
+    monkeypatch.setattr(model, "generate", lambda *a, **kw: iter([15043, 2787]))
+    result = model("prompt", stop=["!"], max_tokens=4)
+    assert result["choices"][0]["text"] == "revised"
+
+
 @pytest.fixture
 def llama_cpp_model_path():
     repo_id = "lmstudio-community/Qwen3.5-0.8B-GGUF"
