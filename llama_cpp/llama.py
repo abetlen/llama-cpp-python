@@ -1392,6 +1392,14 @@ class Llama:
 
         finish_reason = "length"
         multibyte_fix = 0
+        # Only the built-in tokenizer decodes independent byte pieces. A custom
+        # tokenizer may revise earlier text as more tokens become available.
+        incremental = (
+            type(self.tokenizer_) is LlamaTokenizer
+            and getattr(self.detokenize, "__func__", None) is Llama.detokenize
+        )
+        decoded = bytearray()
+        all_text: Union[bytes, bytearray]
         for token in self.generate(
             prompt_tokens,
             top_k=top_k,
@@ -1417,7 +1425,12 @@ class Llama:
 
             completion_tokens.append(token)
 
-            all_text = self.detokenize(completion_tokens, prev_tokens=prompt_tokens)
+            # A leading BOS changes how the first space is stripped.
+            if incremental and completion_tokens[0] != bos_token_id:
+                decoded.extend(self.detokenize([token]))
+                all_text = decoded
+            else:
+                all_text = self.detokenize(completion_tokens, prev_tokens=prompt_tokens)
 
             # Contains multi-byte UTF8
             for k, char in enumerate(all_text[-3:]):
@@ -1435,7 +1448,7 @@ class Llama:
             any_stop = [s for s in stop_sequences if s in all_text]
             if len(any_stop) > 0:
                 first_stop = any_stop[0]
-                text = all_text[: all_text.index(first_stop)]
+                text = bytes(all_text[: all_text.index(first_stop)])
                 finish_reason = "stop"
                 break
 
