@@ -1304,6 +1304,10 @@ class Llama:
             )
             + eos_tokens
         )
+        # Echo and logprob offsets need text, while generation uses the original IDs.
+        if isinstance(prompt, list) and (echo or logprobs is not None):
+            prompt = self.detokenize(prompt).decode("utf-8", errors="ignore")
+
         text: bytes = b""
         returned_tokens: int = 0
         stop = (

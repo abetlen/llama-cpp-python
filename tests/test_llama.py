@@ -57,6 +57,31 @@ def test_llama_cpp_tokenization():
     assert text == llama.detokenize(tokens)
 
 
+def test_completion_with_token_ids_uses_prompt_text(monkeypatch):
+    model = llama_cpp.Llama(
+        model_path=MODEL, vocab_only=True, logits_all=True, verbose=False
+    )
+    prompt = model.tokenize(b"Hello World")
+
+    def generate(tokens, **kwargs):
+        assert tokens == prompt
+        model.n_tokens = len(tokens)
+        model.scores[: model.n_tokens] = 0
+        yield prompt[-1]  # " World"
+
+    monkeypatch.setattr(model, "generate", generate)
+    echoed = model.create_completion(prompt, max_tokens=1, echo=True)
+    assert echoed["choices"][0]["text"] == "Hello World World"
+    assert echoed["usage"]["prompt_tokens"] == len(prompt)
+
+    for stream in (False, True):
+        output = model.create_completion(
+            prompt, max_tokens=1, stream=stream, logprobs=1
+        )
+        chunk = next(output) if stream else output
+        assert chunk["choices"][0]["logprobs"]["text_offset"] == [len("Hello World")]
+
+
 @pytest.fixture
 def llama_cpp_model_path():
     repo_id = "lmstudio-community/Qwen3.5-0.8B-GGUF"
