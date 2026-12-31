@@ -201,9 +201,9 @@ async def get_event_publisher(
         server_settings.interrupt_requests if server_settings else False
     )
     async with contextlib.asynccontextmanager(get_llama_proxy)() as llama_proxy:
-        llama = prepare_request_resources(body, llama_proxy, body_model, kwargs)
         async with inner_send_chan:
             try:
+                llama = prepare_request_resources(body, llama_proxy, body_model, kwargs)
                 iterator = await run_in_threadpool(llama_call, llama, **kwargs)
                 async for chunk in iterate_in_threadpool(iterator):
                     await inner_send_chan.send(dict(data=json.dumps(chunk)))
@@ -220,6 +220,12 @@ async def get_event_publisher(
                         f"Disconnected from client (via refresh/close) {request.client}"
                     )
                     raise e
+            except Exception as exc:
+                # The response has already started with status 200, so the error can
+                # only be reported as an event.
+                _, error = RouteErrorHandler.error_message_wrapper(error=exc, body=body)
+                await inner_send_chan.send(dict(data=json.dumps({"error": error})))
+                await inner_send_chan.send(dict(data="[DONE]"))
 
 
 def _logit_bias_tokens_to_input_ids(

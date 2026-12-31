@@ -122,8 +122,9 @@ class RouteErrorHandler(APIRoute):
         ): ErrorResponseFormatters.model_not_found,
     }
 
+    @classmethod
     def error_message_wrapper(
-        self,
+        cls,
         error: Exception,
         body: Optional[
             Union[
@@ -142,7 +143,7 @@ class RouteErrorHandler(APIRoute):
             ),
         ):
             # When text completion or chat completion
-            for pattern, callback in self.pattern_and_formatters.items():
+            for pattern, callback in cls.pattern_and_formatters.items():
                 match = pattern.search(str(error))
                 if match is not None:
                     return callback(body, match)
