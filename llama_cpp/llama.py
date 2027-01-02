@@ -2536,6 +2536,15 @@ class MinTokensLogitsProcessor(LogitsProcessor):
         self.min_tokens = min_tokens
         self.token_eos = token_eos
         self.prompt_tokens = None
+        self._model: Optional[internals.LlamaModel] = None
+
+    @classmethod
+    def _for_model(cls, min_tokens: int, llama: Llama) -> MinTokensLogitsProcessor:
+        processor = cls(min_tokens, llama.token_eos())
+        model = getattr(llama, "_model", None)
+        if isinstance(model, internals.LlamaModel):
+            processor._model = model
+        return processor
 
     def __call__(
         self, input_ids: npt.NDArray[np.intc], scores: npt.NDArray[np.single]
@@ -2543,5 +2552,11 @@ class MinTokensLogitsProcessor(LogitsProcessor):
         if self.prompt_tokens is None:
             self.prompt_tokens = len(input_ids)
         if len(input_ids) - self.prompt_tokens < self.min_tokens:
-            scores[self.token_eos] = -np.inf
+            # Resolve the vocabulary on the first sampling step, off the server loop.
+            tokens = (
+                self._model.eog_tokens if self._model is not None else (self.token_eos,)
+            )
+            for token in tokens:
+                if 0 <= token < len(scores):
+                    scores[token] = -np.inf
         return scores

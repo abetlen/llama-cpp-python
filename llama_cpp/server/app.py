@@ -179,7 +179,7 @@ def prepare_request_resources(
 
     if body.min_tokens > 0:
         _min_tokens_logits_processor = llama_cpp.LogitsProcessorList(
-            [llama_cpp.MinTokensLogitsProcessor(body.min_tokens, llama.token_eos())]
+            [llama_cpp.MinTokensLogitsProcessor._for_model(body.min_tokens, llama)]
         )
         if "logits_processor" not in kwargs:
             kwargs["logits_processor"] = _min_tokens_logits_processor
