@@ -15,6 +15,7 @@ from typing import (
 )
 from dataclasses import dataclass, field
 from contextlib import ExitStack
+from functools import cached_property
 
 import numpy as np
 import numpy.typing as npt
@@ -135,6 +136,15 @@ class LlamaModel:
 
     def token_eos(self) -> int:
         return llama_cpp.llama_vocab_eos(self.vocab)
+
+    @cached_property
+    def eog_tokens(self) -> Tuple[int, ...]:
+        # A vocabulary can have several end tokens beyond its primary EOS and EOT.
+        return tuple(
+            token
+            for token in range(self.n_vocab())
+            if llama_cpp.llama_vocab_is_eog(self.vocab, token)
+        )
 
     def token_cls(self) -> int:
         return llama_cpp.llama_vocab_bos(self.vocab)
