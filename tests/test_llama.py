@@ -57,6 +57,38 @@ def test_llama_cpp_tokenization():
     assert text == llama.detokenize(tokens)
 
 
+@pytest.mark.parametrize("with_processors", [True, False])
+def test_logit_bias_preserves_caller_processors(monkeypatch, with_processors):
+    model = llama_cpp.Llama(model_path=MODEL, vocab_only=True, verbose=False)
+
+    def shift(input_ids, scores):
+        return scores + 1
+
+    def double(input_ids, scores):
+        return scores * 2
+
+    original = [shift, double] if with_processors else []
+    processors = llama_cpp.LogitsProcessorList(original)
+    observed = []
+
+    def generate(tokens, *, logits_processor, **kwargs):
+        scores = np.zeros(model.n_vocab(), dtype=np.single)
+        observed.append(logits_processor(np.asarray(tokens), scores)[7])
+        yield model.token_eos()
+
+    monkeypatch.setattr(model, "generate", generate)
+    try:
+        for bias in (3.0, -2.0):
+            model.create_completion(
+                "Hello", logits_processor=processors, logit_bias={"7": bias}
+            )
+            assert processors == original
+        # Shift, then double, then apply only this request's bias.
+        assert observed == ([5.0, 0.0] if with_processors else [3.0, -2.0])
+    finally:
+        model.close()
+
+
 @pytest.fixture
 def llama_cpp_model_path():
     repo_id = "lmstudio-community/Qwen3.5-0.8B-GGUF"
