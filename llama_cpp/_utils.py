@@ -1,7 +1,9 @@
 import os
 import sys
+from contextlib import ExitStack
+from threading import RLock
 
-from typing import Any, Dict
+from typing import Any, Dict, TextIO
 
 # Avoid "LookupError: unknown encoding: ascii" when open() called in a destructor
 outnull_file = open(os.devnull, "w")
@@ -17,64 +19,62 @@ class suppress_stdout_stderr(object):
     sys = sys
     os = os
 
+    # Both the Python streams and the file descriptors are process-wide.
+    # Hold the lock only while entering or leaving, never across user code.
+    _lock = RLock()
+    _active = 0
+    _restore = ExitStack()
+
     def __init__(self, disable: bool = True):
         self.disable = disable
 
-    # Oddly enough this works better than the contextlib version
     def __enter__(self):
         if self.disable:
             return self
 
-        self.old_stdout_fileno_undup = STDOUT_FILENO
-        self.old_stderr_fileno_undup = STDERR_FILENO
+        with self._lock:
+            __class__._active += 1
+            if self._active == 1:
+                try:
+                    self._redirect("stdout", STDOUT_FILENO, outnull_file)
+                    self._redirect("stderr", STDERR_FILENO, errnull_file)
+                except BaseException:
+                    self.__exit__(None, None, None)
+                    raise
+        return self
 
-        self.old_stdout_fileno = self.os.dup(self.old_stdout_fileno_undup)
-        self.old_stderr_fileno = self.os.dup(self.old_stderr_fileno_undup)
-
-        self.old_stdout = self.sys.stdout
-        self.old_stderr = self.sys.stderr
+    def _redirect(self, name: str, fd: int, null: TextIO) -> None:
+        stream = getattr(self.sys, name)
+        saved_fd = self.os.dup(fd)
+        self._restore.callback(self.os.close, saved_fd)
 
         # In Jupyter notebooks, ipykernel replaces sys.stdout/stderr with
         # OutStream objects that hold their own copy of the original fd in
         # _original_stdstream_copy. This bypasses our dup2 redirect, so we
         # need to point that copy at the real fd temporarily.
         # https://github.com/ipython/ipykernel/blob/912923542d55e6c80c0e7c1f94c648b52a225011/ipykernel/iostream.py#L618-L622
-        self._saved_stdout_copy = getattr(
-            self.sys.stdout, "_original_stdstream_copy", None
-        )
-        self._saved_stderr_copy = getattr(
-            self.sys.stderr, "_original_stdstream_copy", None
-        )
-        if self._saved_stdout_copy is not None:
-            self.sys.stdout._original_stdstream_copy = self.old_stdout_fileno_undup
-        if self._saved_stderr_copy is not None:
-            self.sys.stderr._original_stdstream_copy = self.old_stderr_fileno_undup
+        original = getattr(stream, "_original_stdstream_copy", None)
+        if original is not None:
+            self._restore.callback(
+                setattr, stream, "_original_stdstream_copy", original
+            )
+            stream._original_stdstream_copy = fd
 
-        self.os.dup2(outnull_file.fileno(), self.old_stdout_fileno_undup)
-        self.os.dup2(errnull_file.fileno(), self.old_stderr_fileno_undup)
-
-        self.sys.stdout = outnull_file
-        self.sys.stderr = errnull_file
-        return self
+        self.os.dup2(null.fileno(), fd)
+        self._restore.callback(self.os.dup2, saved_fd, fd)
+        self._restore.callback(setattr, self.sys, name, stream)
+        setattr(self.sys, name, null)
 
     def __exit__(self, *_):
         if self.disable:
             return
 
-        self.sys.stdout = self.old_stdout
-        self.sys.stderr = self.old_stderr
-
-        self.os.dup2(self.old_stdout_fileno, self.old_stdout_fileno_undup)
-        self.os.dup2(self.old_stderr_fileno, self.old_stderr_fileno_undup)
-
-        self.os.close(self.old_stdout_fileno)
-        self.os.close(self.old_stderr_fileno)
-
-        # Restore ipykernel's OutStream fd copies
-        if self._saved_stdout_copy is not None:
-            self.sys.stdout._original_stdstream_copy = self._saved_stdout_copy
-        if self._saved_stderr_copy is not None:
-            self.sys.stderr._original_stdstream_copy = self._saved_stderr_copy
+        with self._lock:
+            try:
+                if self._active == 1:
+                    self._restore.close()
+            finally:
+                __class__._active -= 1
 
 
 class MetaSingleton(type):
