@@ -113,7 +113,7 @@ class CreateCompletionRequest(BaseModel):
     )
     suffix: Optional[str] = Field(
         default=None,
-        description="A suffix to append to the generated text. If None, no suffix is appended. Useful for chatbots.",
+        description="Right context for fill-in-the-middle models. Otherwise appended to the generated text.",
     )
     max_tokens: Optional[int] = Field(
         default=16, ge=0, description="The maximum number of tokens to generate."

@@ -97,6 +97,26 @@ def llama_cpp_hybrid_model_path():
     return model_path
 
 
+def test_empty_prompt_with_suffix_counts_bos_only_once(
+    llama_cpp_transformer_model_path,
+):
+    model = llama_cpp.Llama(
+        llama_cpp_transformer_model_path, n_ctx=128, logits_all=True, verbose=False
+    )
+    try:
+        kwargs = dict(prompt="", suffix="R", max_tokens=1, temperature=0.0, logprobs=1)
+        response = model.create_completion(**kwargs)
+        choice = response["choices"][0]
+        chunks = model.create_completion(stream=True, **kwargs)
+        streamed = "".join(chunk["choices"][0]["text"] for chunk in chunks)
+
+        assert response["usage"]["completion_tokens"] == 1
+        assert len(choice["logprobs"]["tokens"]) == 1
+        assert choice["text"] == streamed == choice["logprobs"]["tokens"][0] + "R"
+    finally:
+        model.close()
+
+
 def test_real_model(llama_cpp_model_path):
     import os
 
