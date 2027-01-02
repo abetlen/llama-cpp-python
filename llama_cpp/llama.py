@@ -1228,81 +1228,57 @@ class Llama:
         completion_id: str = f"cmpl-{str(uuid.uuid4())}"
         created: int = int(time.time())
         bos_token_id: int = self.token_bos()
-        cls_token_id: int = self._model.token_cls()
-        sep_token_id: int = self._model.token_sep()
-        prefix_token_id: int = 0  # self._model.token_prefix() # TODO: Fix
-        middle_token_id: int = 0  # self._model.token_middle() # TODO: Fix
-        suffix_token_id: int = 0  # self._model.token_suffix() # TODO: Fix
-        add_space_prefix: bool = (
-            self.metadata.get("tokenizer.ggml.add_space_prefix", "true") == "true"
-        )
-        bos_tokens: List[int] = [cls_token_id if cls_token_id != -1 else bos_token_id]
-        eos_tokens: List[int] = [
-            sep_token_id if sep_token_id != -1 else self.token_eos()
-        ]
+        prefix_id = suffix_id = middle_id = -1
+        if suffix is not None:
+            prefix_id = self._model.token_prefix()
+            suffix_id = self._model.token_suffix()
+            middle_id = self._model.token_middle()
+        infill = min(prefix_id, suffix_id, middle_id) >= 0
 
-        if (
-            (isinstance(prompt, list) and suffix is None)
-            or not self._model.add_bos_token()
-            or bos_tokens[:1] == [-1]
-        ):
-            bos_tokens = []
-
-        if (isinstance(prompt, list) and suffix is None) or (
-            not self._model.add_eos_token() and sep_token_id == -1
-        ):
-            eos_tokens = []
-
-        suffix_space_prefix: int = 0
-        # Tokenizer hack to remove leading space
-        if add_space_prefix and suffix_token_id >= 0 and suffix:
-            suffix = "☺" + suffix
-            suffix_space_prefix = 2
-
-        # If prompt is empty, initialize completion with BOS token to avoid
-        # detokenization including a space at the beginning of the completion
-        completion_tokens: List[int] = [] if len(prompt) > 0 else [bos_token_id]
-        # Add blank space to start of prompt to match OG llama tokenizer
-        prefix_tokens: List[int] = (
-            [prefix_token_id] if prefix_token_id >= 0 and suffix is not None else []
-        ) + (
-            (
-                self.tokenize(
-                    prompt.encode("utf-8"),
-                    add_bos=False,
-                    special=(prefix_token_id < 0 or suffix is None),
-                )
-                if prompt != ""
+        if isinstance(prompt, str):
+            prompt_tokens = (
+                self.tokenize(prompt.encode("utf-8"), add_bos=False, special=not infill)
+                if prompt
                 else []
             )
-            if isinstance(prompt, str)
-            else prompt
-        )
-        suffix_tokens: List[int] = (
-            (
-                [suffix_token_id]
-                + (
-                    self.tokenize(suffix.encode("utf-8"), add_bos=False, special=False)[
-                        suffix_space_prefix:
-                    ]
-                    if suffix
-                    else []
+        else:
+            prompt_tokens = list(prompt)
+
+        if infill:
+            # Match llama.cpp's format_prompt_infill: the middle marker comes last.
+            prefix_tokens = [prefix_id] + prompt_tokens
+            suffix_tokens = [suffix_id]
+            if suffix:
+                suffix_tokens.extend(
+                    self.tokenize(suffix.encode("utf-8"), add_bos=False, special=False)
                 )
-            )
-            if suffix_token_id >= 0 and suffix is not None
-            else []
-        )
-        middle_tokens: List[int] = (
-            [middle_token_id] if middle_token_id >= 0 and suffix is not None else []
-        )
-        prompt_tokens: List[int] = (
-            bos_tokens
-            + (
-                (suffix_tokens + prefix_tokens + middle_tokens)
+            prompt_tokens = (
+                suffix_tokens + prefix_tokens
                 if self.spm_infill
-                else (prefix_tokens + suffix_tokens + middle_tokens)
+                else prefix_tokens + suffix_tokens
             )
-            + eos_tokens
+            if self._model.add_bos_token() and bos_token_id >= 0:
+                prompt_tokens.insert(0, bos_token_id)
+            prompt_tokens.append(middle_id)
+        elif isinstance(prompt, str):
+            cls_token_id = self._model.token_cls()
+            sep_token_id = self._model.token_sep()
+            first = cls_token_id if cls_token_id != -1 else bos_token_id
+            if self._model.add_bos_token() and first != -1:
+                prompt_tokens = [first] + prompt_tokens
+            if sep_token_id != -1 or self._model.add_eos_token():
+                prompt_tokens = prompt_tokens + [
+                    sep_token_id if sep_token_id != -1 else self.token_eos()
+                ]
+
+        # Without a full set of infill markers the suffix is output text only.
+        suffix_text = suffix if suffix is not None and not infill else ""
+        if suffix is not None and not prompt_tokens:
+            raise ValueError("Cannot complete an empty prompt without an initial token")
+
+        # Suffix requests already have a prompt. Never count its BOS as generated.
+        completion_tokens: List[int] = (
+            [bos_token_id] if len(prompt) == 0 and suffix is None else []
         )
         text: bytes = b""
         returned_tokens: int = 0
@@ -1691,6 +1667,21 @@ class Llama:
                         }
                     ],
                 }
+            if suffix_text:
+                yield {
+                    "id": completion_id,
+                    "object": "text_completion",
+                    "created": created,
+                    "model": model_name,
+                    "choices": [
+                        {
+                            "text": suffix_text,
+                            "index": 0,
+                            "logprobs": None,
+                            "finish_reason": None,
+                        }
+                    ],
+                }
             yield {
                 "id": completion_id,
                 "object": "text_completion",
@@ -1723,8 +1714,8 @@ class Llama:
         if echo:
             text_str = prompt + text_str
 
-        if suffix_token_id < 0 and suffix is not None:
-            text_str = text_str + suffix
+        if suffix_text:
+            text_str += suffix_text
 
         logprobs_or_none: Optional[CompletionLogprobs] = None
         if logprobs is not None:
@@ -1845,7 +1836,7 @@ class Llama:
 
         Args:
             prompt: The prompt to generate text from.
-            suffix: A suffix to append to the generated text. If None, no suffix is appended.
+            suffix: Right context for fill-in-the-middle models. Otherwise appended to the generated text.
             max_tokens: The maximum number of tokens to generate. If max_tokens <= 0 or None, the maximum number of tokens to generate is unlimited and depends on n_ctx.
             temperature: The temperature to use for sampling.
             top_p: The top-p value to use for nucleus sampling. Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
@@ -1942,7 +1933,7 @@ class Llama:
 
         Args:
             prompt: The prompt to generate text from.
-            suffix: A suffix to append to the generated text. If None, no suffix is appended.
+            suffix: Right context for fill-in-the-middle models. Otherwise appended to the generated text.
             max_tokens: The maximum number of tokens to generate. If max_tokens <= 0 or None, the maximum number of tokens to generate is unlimited and depends on n_ctx.
             temperature: The temperature to use for sampling.
             top_p: The top-p value to use for nucleus sampling. Nucleus sampling described in academic paper "The Curious Case of Neural Text Degeneration" https://arxiv.org/abs/1904.09751
