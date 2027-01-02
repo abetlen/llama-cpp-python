@@ -1333,11 +1333,9 @@ class Llama:
                     new_scores[input_id] = score + scores[input_id]
                 return new_scores
 
-            _logit_bias_processor = LogitsProcessorList([logit_bias_processor])
-            if logits_processor is None:
-                logits_processor = _logit_bias_processor
-            else:
-                logits_processor = logits_processor.extend(_logit_bias_processor)
+            # Keep the bias local to this request even if the caller reuses the list.
+            logits_processor = LogitsProcessorList(logits_processor or ())
+            logits_processor.append(logit_bias_processor)
 
         if self.verbose:
             self._ctx.reset_timings()
